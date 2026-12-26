@@ -1,0 +1,2735 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TripFlow — Multi-Trip Planner &amp; Expense Splitter</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d9488'/%3E%3Ctext x='16' y='22' font-family='sans-serif' font-size='18' font-weight='700' text-anchor='middle' fill='white'%3ET%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <!-- Firebase SDK (Compat v10, zero build step — used only when FIREBASE_CONFIG is filled in) -->
+  <script defer src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+  <script defer src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+  <style>
+    :root {
+      --bg: #f8f9fa;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --teal: #0d9488;
+      --teal-dark: #0f766e;
+      --teal-soft: #f0fdfa;
+      --amber-bg: #fef3c7;
+      --amber-tx: #92400e;
+      --emerald-bg: #d1fae5;
+      --emerald-tx: #065f46;
+      --rose-bg: #ffe4e6;
+      --rose-tx: #e11d48;
+      --radius: 12px;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--font); -webkit-font-smoothing: antialiased; }
+    button, input, select, textarea { font-family: inherit; }
+    .hidden { display: none !important; }
+    .mono { font-family: var(--mono); }
+
+    /* Shell */
+    .app { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; background: var(--surface); border-bottom: 1px solid var(--border); flex-shrink: 0; z-index: 20; }
+    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .logo { width: 32px; height: 32px; border-radius: 10px; background: var(--teal); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 16px; flex-shrink: 0; }
+    .title-wrap { min-width: 0; }
+    .title-row { display: flex; align-items: center; gap: 8px; }
+    .title-row h1 { margin: 0; font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pill { font-size: 10px; font-weight: 700; color: var(--emerald-tx); background: #ecfdf5; border: 1px solid #a7f3d0; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+    .pill-warn { color: var(--amber-tx); background: var(--amber-bg); border-color: #fcd34d; }
+    .sync-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: #f8fafc; color: #475569; white-space: nowrap; cursor: pointer; }
+    .sync-pill .dot { width: 6px; height: 6px; border-radius: 999px; background: #94a3b8; flex-shrink: 0; }
+    .sync-pill.synced { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }
+    .sync-pill.synced .dot { background: #10b981; }
+    .sync-pill.syncing { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+    .sync-pill.syncing .dot { background: #3b82f6; animation: tfPulse 1s ease-in-out infinite; }
+    .sync-pill.offline, .sync-pill.locked, .sync-pill.error { background: var(--amber-bg); border-color: #fcd34d; color: var(--amber-tx); }
+    .sync-pill.offline .dot, .sync-pill.locked .dot, .sync-pill.error .dot { background: #d97706; }
+    .sync-pill.locked { background: var(--rose-bg); border-color: #fecdd3; color: var(--rose-tx); }
+    .sync-pill.locked .dot { background: var(--rose-tx); }
+    @keyframes tfPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+    .share-box { background: #f8fafc; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+    .share-url-row { display: flex; gap: 6px; margin-top: 6px; }
+    .share-url-row input { flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font-size: 11px; font-family: var(--mono); background: #fff; color: var(--text); }
+    .subtitle { margin: 1px 0 0; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .btn { border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: background .12s, border-color .12s; white-space: nowrap; }
+    .btn:hover { background: #f1f5f9; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: var(--teal); border-color: var(--teal); color: #fff; }
+    .btn-primary:hover { background: var(--teal-dark); }
+    .btn-dark { background: #0f172a; border-color: #0f172a; color: #fff; }
+    .btn-dark:hover { background: #1e293b; }
+    .btn-sm { padding: 4px 8px; font-size: 11px; }
+    .btn-xs { padding: 2px 6px; font-size: 10px; border-radius: 6px; }
+    .btn-danger { color: var(--rose-tx); border-color: transparent; background: transparent; padding: 4px 6px; }
+    .btn-danger:hover { background: var(--rose-bg); }
+    .btn-danger-solid { background: var(--rose-tx); border-color: var(--rose-tx); color: #fff; }
+    .btn-danger-solid:hover { background: #be123c; }
+    .avatars { display: flex; margin-right: 4px; }
+    .avatar { width: 26px; height: 26px; border-radius: 999px; color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; border: 2px solid #fff; margin-left: -6px; flex-shrink: 0; }
+    .avatar:first-child { margin-left: 0; }
+
+    /* Dashboard */
+    .dash-scroll { flex: 1; overflow-y: auto; padding: 20px; }
+    .dash-inner { max-width: 1200px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 7fr) minmax(290px, 3fr); gap: 20px; align-items: start; }
+    .dash-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+    .dash-head h2 { margin: 0; font-size: 17px; font-weight: 700; }
+    .dash-head p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+    .trip-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .trip-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; justify-content: space-between; min-height: 158px; cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .12s; position: relative; }
+    .trip-card:hover { border-color: var(--teal); box-shadow: 0 6px 18px rgba(15,23,42,0.06); transform: translateY(-1px); }
+    .trip-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+    .dday-badge { font-family: var(--mono); font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: var(--teal-soft); color: var(--teal-dark); border: 1px solid #99f6e4; flex-shrink: 0; }
+    .dday-badge.past { background: #f1f5f9; color: #64748b; border-color: #e2e8f0; }
+    .dday-badge.today { background: var(--amber-bg); color: var(--amber-tx); border-color: #fcd34d; }
+    .trip-card h3 { margin: 8px 0 4px; font-size: 16px; font-weight: 700; color: var(--text); }
+    .trip-card .t-dest { font-size: 12px; color: var(--teal-dark); font-weight: 600; margin-bottom: 4px; }
+    .trip-card .t-meta { font-size: 12px; color: var(--muted); }
+    .trip-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 14px; padding-top: 10px; border-top: 1px solid #f1f5f9; font-size: 11px; color: var(--muted); }
+    .trip-card-add { background: transparent; border: 2px dashed #cbd5e1; border-radius: 14px; min-height: 158px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; cursor: pointer; color: var(--muted); transition: border-color .15s, color .15s, background .15s; }
+    .trip-card-add:hover { border-color: var(--teal); color: var(--teal-dark); background: var(--teal-soft); }
+    .trip-card-add .plus-icon { width: 42px; height: 42px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); display: grid; place-items: center; font-size: 24px; line-height: 1; font-weight: 400; }
+
+    /* Global To-Do Sidebar */
+    .todo-sidebar { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+    .todo-sidebar h2 { margin: 0 0 2px; font-size: 15px; font-weight: 700; }
+    .todo-sidebar .t-sub { font-size: 11px; color: var(--muted); margin-bottom: 12px; }
+    .todo-form { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid #f1f5f9; }
+    .todo-form input[type="text"], .todo-form input[type="date"], .todo-form select, .todo-filter select { width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; font-size: 12px; background: #fff; }
+    .todo-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .todo-filter { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; font-size: 11px; font-weight: 600; color: var(--muted); }
+    .todo-list { display: flex; flex-direction: column; gap: 6px; max-height: 460px; overflow-y: auto; }
+    .todo-item { display: flex; align-items: flex-start; gap: 8px; padding: 8px 9px; background: #f8fafc; border: 1px solid #eef2f6; border-radius: 9px; }
+    .todo-item input[type="checkbox"] { margin-top: 2px; accent-color: var(--teal); cursor: pointer; }
+    .todo-item-body { flex: 1; min-width: 0; }
+    .todo-item-text { font-size: 12px; font-weight: 600; color: var(--text); word-break: break-word; }
+    .todo-item.done .todo-item-text { text-decoration: line-through; color: #94a3b8; }
+    .todo-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+    .todo-tag { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: #e2e8f0; color: #334155; }
+    .todo-tag.trip { background: var(--teal-soft); color: var(--teal-dark); }
+    .todo-tag.due { background: #fff7ed; color: #c2410c; }
+
+    /* Storage warning banner */
+    .warn-banner { background: var(--amber-bg); color: var(--amber-tx); border: 1px solid #fcd34d; border-radius: 10px; padding: 8px 12px; font-size: 12px; font-weight: 600; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+
+    /* Mobile switcher */
+    .mobile-nav { display: none; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 6px; background: var(--surface); border-bottom: 1px solid var(--border); flex-shrink: 0; }
+    .mobile-nav button { border: none; background: transparent; padding: 7px 4px; border-radius: 8px; font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; }
+    .mobile-nav button.active { background: var(--teal); color: #fff; }
+
+    /* Workspace split */
+    .workspace { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+    .left-pane { width: 47%; max-width: 600px; display: flex; flex-direction: column; border-right: 1px solid var(--border); background: var(--bg); min-height: 0; }
+    .desk-tabs { display: flex; gap: 4px; padding: 0 14px; background: var(--surface); border-bottom: 1px solid var(--border); flex-shrink: 0; }
+    .desk-tabs button { border: none; background: transparent; padding: 11px 12px; font-size: 12px; font-weight: 700; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; display: inline-flex; align-items: center; gap: 6px; }
+    .desk-tabs button.active { color: var(--teal-dark); border-bottom-color: var(--teal); }
+    .badge-amber { background: var(--amber-bg); color: var(--amber-tx); font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; }
+    .left-scroll { flex: 1; overflow-y: auto; padding: 14px; }
+    .right-pane { flex: 1; position: relative; min-height: 0; background: #e2e8f0; }
+    #map { width: 100%; height: 100%; }
+    .map-overlay-right { position: absolute; top: 12px; right: 12px; z-index: 450; display: flex; gap: 4px; background: rgba(255,255,255,0.95); padding: 4px; border-radius: 999px; border: 1px solid var(--border); box-shadow: 0 2px 8px rgba(15,23,42,0.08); }
+    .map-overlay-right button { border: none; background: transparent; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--muted); cursor: pointer; }
+    .map-overlay-right button.active { background: #0f172a; color: #fff; }
+    .map-legend { position: absolute; top: 12px; left: 12px; z-index: 450; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; }
+    .legend-pill { background: rgba(255,255,255,0.94); border: 1px solid var(--border); border-radius: 999px; padding: 3px 9px; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; box-shadow: 0 1px 4px rgba(15,23,42,0.06); }
+    .dot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; flex-shrink: 0; }
+
+    /* Pin badges */
+    .tf-pin { background: transparent; border: none; }
+    .tf-pin-badge { width: 30px; height: 30px; border-radius: 999px; color: #fff; font-weight: 700; font-size: 12px; display: flex; align-items: center; justify-content: center; border: 2.5px solid #fff; box-shadow: 0 3px 10px rgba(15,23,42,0.28); transition: transform 0.15s ease; }
+    .tf-pin-badge.selected { transform: scale(1.22); box-shadow: 0 0 0 4px rgba(13,148,136,0.28), 0 6px 16px rgba(15,23,42,0.35); }
+
+    /* Day strip */
+    .day-strip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 12px; }
+    .day-tab { flex-shrink: 0; border: 1px solid var(--border); background: var(--surface); border-radius: 10px; padding: 8px 12px; text-align: left; cursor: pointer; }
+    .day-tab.active { background: #0f172a; border-color: #0f172a; color: #fff; }
+    .day-tab .d-top { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; }
+    .day-tab .d-date { font-size: 10px; color: var(--muted); margin-top: 2px; }
+    .day-tab.active .d-date { color: #cbd5e1; }
+    .section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; gap: 8px; flex-wrap: wrap; }
+    .section-head h2 { margin: 0; font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+    .section-head p { margin: 2px 0 0; font-size: 11px; color: var(--muted); }
+
+    /* Cards */
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; margin-bottom: 4px; transition: border-color .15s, box-shadow .15s; cursor: pointer; }
+    .card:hover { border-color: #cbd5e1; box-shadow: 0 2px 8px rgba(15,23,42,0.04); }
+    .card.selected { border-color: var(--teal); box-shadow: 0 0 0 2px rgba(13,148,136,0.18); }
+    .card.dragging { opacity: 0.5; }
+    .card-row { display: flex; gap: 10px; align-items: flex-start; }
+    .card-left { display: flex; flex-direction: column; align-items: center; gap: 4px; flex-shrink: 0; }
+    .drag-grip { color: #cbd5e1; font-size: 13px; line-height: 1; cursor: grab; user-select: none; }
+    .num-badge { width: 24px; height: 24px; border-radius: 999px; color: #fff; font-size: 12px; font-weight: 700; display: grid; place-items: center; }
+    .reorder-btns { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; }
+    .reorder-btns button { border: 1px solid var(--border); background: #f8fafc; color: #475569; width: 22px; height: 18px; border-radius: 4px; font-size: 10px; line-height: 1; cursor: pointer; padding: 0; display: grid; place-items: center; }
+    .reorder-btns button:hover:not(:disabled) { background: #e2e8f0; color: #0f172a; }
+    .reorder-btns button:disabled { opacity: 0.3; cursor: default; }
+    .card-body { flex: 1; min-width: 0; }
+    .meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .chip { font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #f1f5f9; color: #475569; text-transform: uppercase; letter-spacing: 0.02em; }
+    .chip-place { background: #f0fdfa; color: #0f766e; }
+    .chip-eat { background: #fff7ed; color: #c2410c; }
+    .chip-hotel { background: #eef2ff; color: #4338ca; }
+    .chip-transport { background: #f0f9ff; color: #0369a1; }
+    .chip-booked { background: var(--emerald-bg); color: var(--emerald-tx); cursor: pointer; border: none; }
+    .chip-not_booked { background: var(--amber-bg); color: var(--amber-tx); cursor: pointer; border: none; }
+    .chip-na { background: #f1f5f9; color: #64748b; cursor: pointer; border: none; }
+    .time-txt { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+    .card-title { margin: 6px 0 0; font-size: 14px; font-weight: 700; }
+    .card-addr { margin: 2px 0 0; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ref-row { display: inline-flex; align-items: center; gap: 5px; margin-top: 5px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 2px 7px; font-size: 11px; }
+    .ref-row code { font-family: var(--mono); font-weight: 700; color: #0f172a; }
+    .card-notes { margin: 6px 0 0; font-size: 12px; color: #475569; background: #f8fafc; padding: 6px 8px; border-radius: 8px; }
+    .card-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; padding-top: 8px; border-top: 1px solid #f1f5f9; gap: 6px; flex-wrap: wrap; }
+    .gmaps-link { font-size: 11px; font-weight: 700; color: var(--teal-dark); text-decoration: none; }
+    .gmaps-link:hover { text-decoration: underline; }
+    .leg-connector { display: flex; align-items: center; gap: 8px; padding: 4px 0 4px 22px; }
+    .leg-line { height: 18px; border-left: 2px dashed #cbd5e1; }
+    .leg-pill { font-size: 10px; font-weight: 600; color: #475569; background: #f1f5f9; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); }
+
+    /* Expenses & Budget */
+    .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+    .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; }
+    .kpi-green { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }
+    .kpi-dark { background: #0f172a; border-color: #0f172a; color: #fff; }
+    .kpi .k-lbl { font-size: 10px; font-weight: 700; text-transform: uppercase; opacity: 0.75; }
+    .kpi .k-val { font-family: var(--mono); font-size: 14px; font-weight: 700; margin-top: 3px; }
+    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; margin-bottom: 12px; }
+    .panel h3 { margin: 0 0 8px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--muted); letter-spacing: 0.03em; }
+    .row-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; background: #f8fafc; border-radius: 8px; margin-bottom: 6px; font-size: 12px; }
+    .row-item:last-child { margin-bottom: 0; }
+    .progress-track { width: 100%; height: 8px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+    .progress-fill { height: 100%; border-radius: 999px; background: var(--teal); transition: width .2s ease; }
+    .progress-fill.warn { background: #d97706; }
+    .progress-fill.over { background: #e11d48; }
+    .cat-bar-row { margin-bottom: 7px; }
+    .cat-bar-row:last-child { margin-bottom: 0; }
+    .cat-bar-head { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 3px; }
+    .receipt-thumb { width: 38px; height: 38px; border-radius: 6px; object-fit: cover; border: 1px solid var(--border); cursor: pointer; vertical-align: middle; margin-top: 6px; }
+    .receipt-thumb:hover { border-color: var(--teal); }
+
+    /* Nominatim results */
+    .search-box { background: #f8fafc; border: 1px solid var(--border); border-radius: 10px; padding: 10px; margin-bottom: 12px; }
+    .search-results { margin: 8px 0 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: 8px; background: #fff; max-height: 170px; overflow-y: auto; }
+    .search-results li { border-bottom: 1px solid #f1f5f9; }
+    .search-results li:last-child { border-bottom: none; }
+    .search-results button { width: 100%; text-align: left; border: none; background: transparent; padding: 8px 10px; cursor: pointer; font-size: 12px; }
+    .search-results button:hover { background: var(--teal-soft); }
+
+    /* Split controls */
+    .seg-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; background: #f1f5f9; padding: 3px; border-radius: 8px; margin-bottom: 8px; }
+    .seg-row button { border: none; background: transparent; padding: 5px 4px; font-size: 11px; font-weight: 700; color: var(--muted); border-radius: 6px; cursor: pointer; }
+    .seg-row button.active { background: #fff; color: var(--text); box-shadow: 0 1px 2px rgba(15,23,42,0.08); }
+    .split-member-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; background: #f8fafc; border-radius: 8px; margin-bottom: 5px; font-size: 12px; }
+    .fx-preview { display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; background: var(--teal-soft); border: 1px solid #99f6e4; border-radius: 8px; font-size: 12px; margin-top: 6px; }
+    .err-box { background: var(--rose-bg); color: var(--rose-tx); border: 1px solid #fecdd3; border-radius: 8px; padding: 7px 10px; font-size: 12px; font-weight: 600; margin-bottom: 10px; }
+
+    /* Modal */
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.48); z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 12px; }
+    .modal { width: 100%; max-width: 520px; max-height: 92dvh; overflow-y: auto; background: var(--surface); border-radius: 16px; padding: 18px; box-shadow: 0 24px 48px rgba(15,23,42,0.28); }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; border-bottom: 1px solid #f1f5f9; margin-bottom: 12px; }
+    .modal-head h2 { margin: 0; font-size: 15px; font-weight: 700; }
+    .field { margin-bottom: 10px; }
+    .field label { display: block; font-size: 11px; font-weight: 700; color: #334155; margin-bottom: 4px; }
+    .field input, .field select, .field textarea { width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: 13px; background: #fff; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+    .lightbox-img { max-width: 100%; max-height: 65dvh; border-radius: 10px; display: block; margin: 0 auto; border: 1px solid var(--border); }
+    .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: #0f172a; color: #fff; padding: 8px 16px; border-radius: 999px; font-size: 12px; font-weight: 600; z-index: 1200; box-shadow: 0 8px 24px rgba(15,23,42,0.25); max-width: 92vw; text-align: center; }
+
+    @media (max-width: 1023px) {
+      .dash-inner { grid-template-columns: 1fr; }
+      .trip-grid { grid-template-columns: 1fr; }
+      .mobile-nav { display: grid; }
+      .desk-tabs, .hide-mobile { display: none !important; }
+      .left-pane { width: 100%; max-width: none; border-right: none; }
+      .right-pane { width: 100%; }
+      .workspace[data-mobile="map"] .left-pane { display: none; }
+      .workspace:not([data-mobile="map"]) .right-pane { display: none; }
+      .dash-scroll { padding: 14px; }
+    }
+    @media (max-width: 520px) {
+      .grid-3 { grid-template-columns: 1fr 1fr; }
+      .kpi-grid { grid-template-columns: 1fr 1fr 1fr; }
+      .kpi .k-val { font-size: 12px; }
+    }
+    @media print {
+      .topbar, .mobile-nav, .desk-tabs, .right-pane, .no-print { display: none !important; }
+      .app, .workspace, .left-pane, .left-scroll, .dash-scroll { height: auto !important; overflow: visible !important; width: 100% !important; max-width: none !important; border: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar" id="topbar"></header>
+
+    <!-- Main Dashboard View -->
+    <main class="dash-scroll hidden" id="dashboardView"></main>
+
+    <!-- Single Trip View -->
+    <nav class="mobile-nav hidden" id="mobileNav">
+      <button data-tab="itinerary" class="active" onclick="switchTab('itinerary', 'itinerary')">Plan</button>
+      <button data-tab="map" onclick="switchTab('itinerary', 'map')">Map</button>
+      <button data-tab="expenses" onclick="switchTab('expenses', 'expenses')">Split</button>
+      <button data-tab="bookings" onclick="switchTab('bookings', 'bookings')">Book <span id="mobBookCount"></span></button>
+    </nav>
+
+    <div class="workspace hidden" id="tripView" data-mobile="itinerary">
+      <section class="left-pane">
+        <div class="desk-tabs" id="deskTabs">
+          <button data-tab="itinerary" class="active" onclick="switchTab('itinerary', 'itinerary')">Itinerary</button>
+          <button data-tab="expenses" onclick="switchTab('expenses', 'expenses')">Expenses &amp; Split</button>
+          <button data-tab="bookings" onclick="switchTab('bookings', 'bookings')">To Book <span class="badge-amber" id="deskBookCount">0</span></button>
+        </div>
+        <div class="left-scroll" id="leftContent"></div>
+      </section>
+
+      <section class="right-pane">
+        <div id="map"></div>
+        <div class="map-legend" id="mapLegend"></div>
+        <div class="map-overlay-right">
+          <button id="mapBtnActive" class="active" onclick="setMapScope(false)">Active Day</button>
+          <button id="mapBtnAll" onclick="setMapScope(true)">All Days</button>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <input type="file" id="jsonImportInput" accept="application/json,.json" class="hidden" onchange="handleJsonImport(event)" />
+  <div id="modalRoot"></div>
+  <div id="toastRoot"></div>
+
+  <script>
+    const DAY_COLORS = ['#0d9488', '#2563eb', '#d97706', '#e11d48', '#4f46e5', '#059669', '#9333ea', '#ea580c'];
+    const SYMBOLS = { HKD:'HK$', USD:'$', JPY:'¥', EUR:'€', GBP:'£', TWD:'NT$', KRW:'₩', SGD:'S$', THB:'฿', AUD:'A$', CAD:'C$', CNY:'CN¥' };
+    const FALLBACK_PER_USD = { USD:1, HKD:7.78, JPY:151.4, EUR:0.92, GBP:0.79, TWD:32.3, KRW:1385, SGD:1.34, THB:34.5, AUD:1.53, CAD:1.39, CNY:7.22 };
+    const EXP_CATS = ['Hotel', 'Food', 'Transport', 'Tickets', 'Shopping', 'Other'];
+    const CAT_COLORS = { Hotel:'#4f46e5', Food:'#ea580c', Transport:'#0284c7', Tickets:'#0d9488', Shopping:'#e11d48', Other:'#64748b' };
+    const STORAGE_KEY_V2 = 'tripflow:standalone:v2';
+    const STORAGE_KEY_V1 = 'tripflow:standalone:v1';
+    const CLOUD_META_KEY = 'tripflow:cloud:v1';
+    const MAX_STORAGE_BYTES = 4.8 * 1024 * 1024; // ~4.8MB conservative warning baseline
+
+    // =========================================================================
+    // Firebase Cloud Sync Configuration (Spark Free Plan — Optional)
+    // Leave apiKey / projectId empty to run in Local Only mode (localStorage).
+    // Paste your Firebase Web App credentials below to enable real-time co-editing.
+    // =========================================================================
+    const FIREBASE_CONFIG = {
+      apiKey: "",
+      authDomain: "",
+      projectId: "",
+      storageBucket: "",
+      messagingSenderId: "",
+      appId: ""
+    };
+
+    const PRIMARY_TILE_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
+    const FALLBACK_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+
+    function uid(p) { return p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+    function r2(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
+    function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
+    function fmt(n, cur) {
+      const sym = SYMBOLS[cur] || (cur + ' ');
+      const z = cur === 'JPY' || cur === 'KRW';
+      return sym + (z ? Math.round(n) : r2(n)).toLocaleString('en-US', { minimumFractionDigits: z ? 0 : 2, maximumFractionDigits: z ? 0 : 2 });
+    }
+    function getColor(num) { return DAY_COLORS[(Math.max(1, num) - 1) % DAY_COLORS.length]; }
+    function getRate(from, to) {
+      if (from === to) return 1;
+      return Number(((FALLBACK_PER_USD[to] || 1) / (FALLBACK_PER_USD[from] || 1)).toFixed(6));
+    }
+
+    function createTokyoSeed() {
+      return {
+        id: 'trip-tokyo-seed',
+        trip: {
+          title: 'Tokyo & Hakone Spring Escape',
+          destination: 'Tokyo, Japan',
+          baseCurrency: 'HKD',
+          startDate: '2027-03-26',
+          endDate: '2027-03-28',
+          budget: 6000
+        },
+        members: [
+          { id: 'm1', name: 'Alice', color: '#0d9488' },
+          { id: 'm2', name: 'Bob', color: '#2563eb' },
+          { id: 'm3', name: 'Chloe', color: '#d97706' }
+        ],
+        days: [
+          { id: 'd1', num: 1, date: '2027-03-26', label: 'Asakusa & Shibuya' },
+          { id: 'd2', num: 2, date: '2027-03-27', label: 'Tsukiji, Ginza & Shinjuku' },
+          { id: 'd3', num: 3, date: '2027-03-28', label: 'Meiji Shrine & Departure' }
+        ],
+        items: [
+          { id: 'i1', dayId: 'd1', title: 'Hotel Gracery Shinjuku', category: 'hotel', start: '14:00', end: '14:30', durationMin: 30, booking: 'booked', bookingRef: 'GR-88241', lat: 35.6956, lng: 139.7021, addr: '1-19-1 Kabukicho, Shinjuku City', notes: 'Drop luggage before exploring.' },
+          { id: 'i2', dayId: 'd1', title: 'Senso-ji Temple', category: 'place', start: '15:30', end: '17:00', durationMin: 90, booking: 'na', bookingRef: '', lat: 35.7148, lng: 139.7967, addr: '2-3-1 Asakusa, Taito City', notes: 'Walk through Nakamise-dori for melonpan.' },
+          { id: 'i3', dayId: 'd1', title: 'Shibuya Sky Observation Deck', category: 'place', start: '18:00', end: '19:30', durationMin: 90, booking: 'not_booked', bookingRef: '', lat: 35.6584, lng: 139.7022, addr: 'Shibuya Scramble Square 46F', notes: 'Book sunset slot 4 weeks in advance.' },
+          { id: 'i4', dayId: 'd1', title: 'Ichiran Ramen Shibuya', category: 'eat', start: '20:00', end: '21:00', durationMin: 60, booking: 'na', bookingRef: '', lat: 35.6612, lng: 139.7009, addr: '1-22-7 Jinnan, Shibuya City', notes: 'Rich broth, firm noodles.' },
+          { id: 'i5', dayId: 'd2', title: 'Tsukiji Outer Market', category: 'eat', start: '08:30', end: '10:30', durationMin: 120, booking: 'na', bookingRef: '', lat: 35.6655, lng: 139.7707, addr: '4-16-2 Tsukiji, Chuo City', notes: 'Tamagoyaki skewers & matcha latte.' },
+          { id: 'i6', dayId: 'd2', title: 'teamLab Planets TOKYO', category: 'place', start: '11:30', end: '13:30', durationMin: 120, booking: 'booked', bookingRef: 'TLP-44109', lat: 35.6491, lng: 139.7898, addr: '6-1-16 Toyosu, Koto City', notes: 'Wear rollable pants for water exhibit.' },
+          { id: 'i7', dayId: 'd2', title: 'Ginza Six & Itoya', category: 'place', start: '15:00', end: '17:30', durationMin: 150, booking: 'na', bookingRef: '', lat: 35.6696, lng: 139.7641, addr: '6-10-1 Ginza, Chuo City', notes: 'Rooftop garden & stationery souvenirs.' },
+          { id: 'i8', dayId: 'd2', title: 'Omoide Yokocho Izakaya', category: 'eat', start: '19:30', end: '21:30', durationMin: 120, booking: 'not_booked', bookingRef: '', lat: 35.6929, lng: 139.6996, addr: '1-2 Nishishinjuku, Shinjuku City', notes: 'Reserve yakitori counter seat.' },
+          { id: 'i9', dayId: 'd3', title: 'Meiji Jingu Shrine', category: 'place', start: '09:00', end: '10:30', durationMin: 90, booking: 'na', bookingRef: '', lat: 35.6764, lng: 139.6993, addr: '1-1 Yoyogikamizonocho, Shibuya', notes: 'Morning forest walk before crowds.' },
+          { id: 'i10', dayId: 'd3', title: 'Narita Express (N’EX)', category: 'transport', start: '13:38', end: '14:55', durationMin: 77, booking: 'not_booked', bookingRef: '', lat: 35.6896, lng: 139.7006, addr: 'Shinjuku Station Platform 5', notes: 'Direct train to NRT Terminal 1.' }
+        ],
+        expenses: [
+          { id: 'e1', title: 'Hotel Gracery Shinjuku (2 nights)', amount: 64000, currency: 'JPY', rate: 0.0514, manualFx: false, base: 3289.6, method: 'Credit Card', category: 'Hotel', paidBy: 'm1', date: '2027-03-26', cbType: 'percent', cbVal: 4, cbBase: 131.58, cbShared: false, splitMode: 'all', splitMembers: ['m1','m2','m3'], exactAmounts: null, splits: { m1: 1096.54, m2: 1096.53, m3: 1096.53 }, receipt: null },
+          { id: 'e2', title: 'teamLab Planets Tickets (x3)', amount: 12600, currency: 'JPY', rate: 0.0514, manualFx: false, base: 647.64, method: 'E-Wallet', category: 'Tickets', paidBy: 'm2', date: '2027-03-27', cbType: 'none', cbVal: 0, cbBase: 0, cbShared: false, splitMode: 'all', splitMembers: ['m1','m2','m3'], exactAmounts: null, splits: { m1: 215.88, m2: 215.88, m3: 215.88 }, receipt: null },
+          { id: 'e3', title: 'Tsukiji Market Breakfast & Matcha', amount: 8400, currency: 'JPY', rate: 0.052, manualFx: true, base: 436.8, method: 'Cash', category: 'Food', paidBy: 'm3', date: '2027-03-27', cbType: 'none', cbVal: 0, cbBase: 0, cbShared: false, splitMode: 'exact', splitMembers: ['m1','m2','m3'], exactAmounts: { m1: 2800, m2: 3200, m3: 2400 }, splits: { m1: 145.6, m2: 166.4, m3: 124.8 }, receipt: null }
+        ]
+      };
+    }
+
+    function createOsakaSeed() {
+      return {
+        id: 'trip-osaka-seed',
+        trip: {
+          title: 'Osaka & Kyoto Weekend',
+          destination: 'Kansai, Japan',
+          baseCurrency: 'HKD',
+          startDate: '2027-01-16',
+          endDate: '2027-01-17',
+          budget: 3500
+        },
+        members: [
+          { id: 'm1', name: 'Alice', color: '#0d9488' },
+          { id: 'm2', name: 'Bob', color: '#2563eb' }
+        ],
+        days: [
+          { id: 'od1', num: 1, date: '2027-01-16', label: 'Dotonbori & Namba' },
+          { id: 'od2', num: 2, date: '2027-01-17', label: 'Fushimi Inari & Kiyomizu' }
+        ],
+        items: [
+          { id: 'oi1', dayId: 'od1', title: 'Osaka Castle', category: 'place', start: '10:00', end: '11:30', durationMin: 90, booking: 'na', bookingRef: '', lat: 34.6873, lng: 135.5262, addr: '1-1 Osakajo, Chuo Ward', notes: 'Main keep views.' },
+          { id: 'oi2', dayId: 'od1', title: 'Dotonbori Street Food', category: 'eat', start: '18:00', end: '20:00', durationMin: 120, booking: 'na', bookingRef: '', lat: 34.6687, lng: 135.5013, addr: 'Dotonbori, Chuo Ward', notes: 'Takoyaki & okonomiyaki.' },
+          { id: 'oi3', dayId: 'od2', title: 'Fushimi Inari Taisha', category: 'place', start: '08:30', end: '10:30', durationMin: 120, booking: 'na', bookingRef: '', lat: 34.9671, lng: 135.7727, addr: '68 Fukakusa Yabunouchicho, Kyoto', notes: 'Beat the tour buses.' }
+        ],
+        expenses: [
+          { id: 'oe1', title: 'Shinkansen Roundtrip', amount: 11200, currency: 'JPY', rate: 0.0514, manualFx: false, base: 575.68, method: 'Credit Card', category: 'Transport', paidBy: 'm1', date: '2027-01-16', cbType: 'none', cbVal: 0, cbBase: 0, cbShared: false, splitMode: 'all', splitMembers: ['m1','m2'], exactAmounts: null, splits: { m1: 287.84, m2: 287.84 }, receipt: null }
+        ]
+      };
+    }
+
+    function normalizeTrip(raw) {
+      const id = raw.id || uid('trip-');
+      const members = Array.isArray(raw.members) && raw.members.length ? raw.members : [{ id: 'm1', name: 'Traveler 1', color: '#0d9488' }];
+      const days = Array.isArray(raw.days) && raw.days.length ? raw.days : [{ id: 'd1', num: 1, date: raw.trip?.startDate || new Date().toISOString().slice(0,10), label: 'Day 1' }];
+      days.forEach((d, idx) => { d.num = idx + 1; });
+      const items = Array.isArray(raw.items) ? raw.items.map(it => ({
+        bookingRef: '',
+        durationMin: null,
+        ...it
+      })) : [];
+      const expenses = Array.isArray(raw.expenses) ? raw.expenses.map(e => ({
+        receipt: null,
+        splitMembers: e.splitMembers || Object.keys(e.splits || {}),
+        exactAmounts: e.exactAmounts || null,
+        cbType: e.cbType || 'none',
+        cbVal: e.cbVal || 0,
+        cbBase: e.cbBase || 0,
+        cbShared: Boolean(e.cbShared),
+        manualFx: Boolean(e.manualFx),
+        ...e
+      })) : [];
+      return {
+        id,
+        trip: {
+          title: raw.trip?.title || 'Untitled Trip',
+          destination: raw.trip?.destination || '',
+          baseCurrency: raw.trip?.baseCurrency || 'HKD',
+          startDate: raw.trip?.startDate || new Date().toISOString().slice(0,10),
+          endDate: raw.trip?.endDate || raw.trip?.startDate || new Date().toISOString().slice(0,10),
+          budget: raw.trip?.budget ? Number(raw.trip.budget) : null
+        },
+        members,
+        days,
+        items,
+        expenses
+      };
+    }
+
+    function seedStore() {
+      return {
+        version: 2,
+        activeTripId: null,
+        trips: [createOsakaSeed(), createTokyoSeed()],
+        todos: [
+          { id: 'td1', text: 'Renew travel insurance policy', done: false, tripId: null, dueDate: '2027-01-10' },
+          { id: 'td2', text: 'Book Shibuya Sky sunset tickets', done: false, tripId: 'trip-tokyo-seed', dueDate: '2027-02-26' },
+          { id: 'td3', text: 'Reserve Narita Express seats', done: false, tripId: 'trip-tokyo-seed', dueDate: '2027-03-10' },
+          { id: 'td4', text: 'Pack portable power bank', done: true, tripId: null, dueDate: '' }
+        ]
+      };
+    }
+
+    function loadStore() {
+      try {
+        const rawV2 = localStorage.getItem(STORAGE_KEY_V2);
+        if (rawV2) {
+          const parsed = JSON.parse(rawV2);
+          if (parsed && Array.isArray(parsed.trips)) {
+            return {
+              version: 2,
+              activeTripId: null, // always land on Dashboard first
+              trips: parsed.trips.map(normalizeTrip),
+              todos: Array.isArray(parsed.todos) ? parsed.todos : []
+            };
+          }
+        }
+        // Backward compatibility: migrate v1 single-trip data
+        const rawV1 = localStorage.getItem(STORAGE_KEY_V1);
+        if (rawV1) {
+          const parsedV1 = JSON.parse(rawV1);
+          if (parsedV1 && parsedV1.trip && Array.isArray(parsedV1.days)) {
+            const migrated = {
+              version: 2,
+              activeTripId: null,
+              trips: [normalizeTrip(parsedV1)],
+              todos: []
+            };
+            localStorage.setItem(STORAGE_KEY_V2, JSON.stringify(migrated));
+            return migrated;
+          }
+        }
+      } catch (e) {}
+      return seedStore();
+    }
+
+    let store = loadStore();
+    let currentTripId = null; // null => Dashboard view
+    let leftTab = 'itinerary';
+    let mobileTab = 'itinerary';
+    let activeDayId = null;
+    let selectedItemId = null;
+    let mapAllDays = false;
+    let todoFilter = 'all';
+    let dragId = null;
+    let importMode = 'workspace'; // 'workspace' | 'trip'
+    let map = null, layerGroup = null, markers = {}, activeTileLayer = null, tileErrorCount = 0;
+
+    function getTrip() {
+      return store.trips.find(t => t.id === currentTripId) || null;
+    }
+
+    function save(syncTargetTripId = undefined) {
+      try {
+        const payload = JSON.stringify({ ...store, activeTripId: currentTripId });
+        const bytes = new Blob([payload]).size;
+        localStorage.setItem(STORAGE_KEY_V2, payload);
+        if (bytes > MAX_STORAGE_BYTES * 0.8) {
+          toast(`Storage warning: ~${Math.round(bytes / 1024)} KB used (${Math.round(bytes / MAX_STORAGE_BYTES * 100)}% of ~5 MB). Consider removing old receipts.`);
+        }
+        if (!isApplyingRemoteUpdate && typeof scheduleCloudPush === 'function') {
+          const targetId = syncTargetTripId === undefined ? currentTripId : syncTargetTripId;
+          if (targetId && isTripShared(targetId)) {
+            scheduleCloudPush(targetId);
+          }
+        }
+        return true;
+      } catch (e) {
+        toast('Storage full! Remove a receipt image or export a JSON backup to free space.');
+        return false;
+      }
+    }
+
+    function storageUsedPct() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY_V2) || '';
+        return Math.min(100, Math.round((new Blob([raw]).size / MAX_STORAGE_BYTES) * 100));
+      } catch (e) { return 0; }
+    }
+
+    function toast(msg) {
+      const el = document.getElementById('toastRoot');
+      el.innerHTML = `<div class="toast">${esc(msg)}</div>`;
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => { el.innerHTML = ''; }, 3000);
+    }
+
+    function closeModal() { document.getElementById('modalRoot').innerHTML = ''; }
+
+    function ddayInfo(startDate) {
+      if (!startDate) return { label: 'No date', cls: 'past', sort: 999999 };
+      const today = new Date(); today.setHours(0,0,0,0);
+      const start = new Date(startDate + 'T00:00:00');
+      const diff = Math.round((start - today) / 86400000);
+      if (diff === 0) return { label: 'D-Day!', cls: 'today', sort: 0 };
+      if (diff > 0) return { label: `D-${diff}`, cls: '', sort: diff };
+      return { label: `D+${Math.abs(diff)}`, cls: 'past', sort: 100000 + Math.abs(diff) };
+    }
+
+    function copyText(text, label) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => toast(`Copied ${label}: ${text}`)).catch(() => fallbackCopy(text, label));
+      } else fallbackCopy(text, label);
+    }
+    function fallbackCopy(text, label) {
+      const ta = document.createElement('textarea');
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); toast(`Copied ${label}: ${text}`); } catch (e) { toast('Copy failed'); }
+      document.body.removeChild(ta);
+    }
+
+    function computeEqualSplits(memberIds, targetAmount) {
+      const unique = Array.from(new Set(memberIds.filter(Boolean)));
+      if (!unique.length) return {};
+      const totalCents = Math.round(Math.max(0, targetAmount) * 100);
+      const each = Math.floor(totalCents / unique.length);
+      let rem = totalCents - each * unique.length;
+      const out = {};
+      unique.forEach(mid => { out[mid] = (each + (rem > 0 ? 1 : 0)) / 100; if (rem > 0) rem--; });
+      return out;
+    }
+
+    function gmaps(item) {
+      if (typeof item.lat === 'number' && typeof item.lng === 'number') return `https://www.google.com/maps/search/?api=1&query=${item.lat},${item.lng}`;
+      return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(item.addr || item.title)}`;
+    }
+    function haversineKm(a, b) {
+      const R = 6371, dLat = (b.lat - a.lat) * Math.PI / 180, dLon = (b.lng - a.lng) * Math.PI / 180;
+      const x = Math.sin(dLat/2)**2 + Math.cos(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180)*Math.sin(dLon/2)**2;
+      return R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x)) * 1.25;
+    }
+    function legText(a, b) {
+      if (typeof a.lat !== 'number' || typeof b.lat !== 'number') return null;
+      const km = Math.round(haversineKm(a, b) * 10) / 10;
+      if (km <= 2.2) return `Walk ~${Math.max(2, Math.round(km/4.5*60))} min · ${km < 1 ? Math.round(km*1000)+' m' : km.toFixed(1)+' km'}`;
+      return `Drive ~${Math.max(5, Math.round(km/26*60))} min · ${km.toFixed(1)} km`;
+    }
+    function travelMinutes(a, b) {
+      if (!a || !b || typeof a.lat !== 'number' || typeof b.lat !== 'number') return 0;
+      const km = Math.round(haversineKm(a, b) * 10) / 10;
+      if (km <= 2.2) return Math.max(2, Math.round(km / 4.5 * 60));
+      return Math.max(5, Math.round(km / 26 * 60));
+    }
+    function parseTimeMin(str) {
+      if (!str || !/^\d{1,2}:\d{2}$/.test(str)) return null;
+      const [h, m] = str.split(':').map(Number);
+      if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+      return h * 60 + m;
+    }
+    function formatTimeMin(total) {
+      const m = ((Math.round(total) % 1440) + 1440) % 1440;
+      return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    }
+    function rechainDayTimes(t, dayId) {
+      const dayItems = t.items.filter(i => i.dayId === dayId);
+      for (let idx = 0; idx < dayItems.length; idx++) {
+        const it = dayItems[idx];
+        const dur = (typeof it.durationMin === 'number' && Number.isFinite(it.durationMin) && it.durationMin > 0) ? it.durationMin : null;
+        if (idx > 0) {
+          const prev = dayItems[idx - 1];
+          const prevEnd = parseTimeMin(prev.end);
+          if (!it.manualStartTime && prevEnd !== null && dur !== null) {
+            const autoStart = (prevEnd + travelMinutes(prev, it)) % 1440;
+            it.start = formatTimeMin(autoStart);
+            it.end = formatTimeMin(autoStart + dur);
+            continue;
+          }
+        }
+        const curStart = parseTimeMin(it.start);
+        if (curStart !== null && dur !== null && (it.manualStartTime || !it.end)) {
+          it.end = formatTimeMin(curStart + dur);
+        }
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Real-Time Cloud Sync Engine (Firebase Firestore Spark Free Plan)
+    // Dual-mode: falls back seamlessly to Local Only when FIREBASE_CONFIG is empty.
+    // -------------------------------------------------------------------------
+    const CLIENT_ID = (() => {
+      try {
+        let id = sessionStorage.getItem('tripflow:client-id');
+        if (!id) { id = uid('c-'); sessionStorage.setItem('tripflow:client-id', id); }
+        return id;
+      } catch (e) { return uid('c-'); }
+    })();
+
+    let fbDb = null;
+    let fbReady = false;
+    let isApplyingRemoteUpdate = false;
+    let syncStatus = 'local'; // 'local' | 'connecting' | 'syncing' | 'synced' | 'offline' | 'locked' | 'error'
+    let syncErrorMsg = '';
+    const activeUnsubs = {};       // { [tripId]: () => void }
+    const receiptUnsubs = {};      // { [tripId]: () => void }
+    const pushTimers = {};         // { [tripId]: timeoutId }
+    const lastSectionJson = {};    // { [tripId]: { trip, members, days, items, expenses, todos } }
+    const remotePinHashes = {};    // { [tripId]: sha256Hex | '' }
+    const receiptCache = {};       // { [tripId]: { [expId]: dataUrl } }
+
+    function loadCloudMeta() {
+      try {
+        const raw = localStorage.getItem(CLOUD_META_KEY);
+        if (raw) {
+          const p = JSON.parse(raw);
+          return {
+            sharedTrips: p.sharedTrips && typeof p.sharedTrips === 'object' ? p.sharedTrips : {},
+            unlockedTrips: p.unlockedTrips && typeof p.unlockedTrips === 'object' ? p.unlockedTrips : {}
+          };
+        }
+      } catch (e) {}
+      return { sharedTrips: {}, unlockedTrips: {} };
+    }
+    let cloudMeta = loadCloudMeta();
+    function saveCloudMeta() {
+      try { localStorage.setItem(CLOUD_META_KEY, JSON.stringify(cloudMeta)); } catch (e) {}
+    }
+
+    function isFirebaseConfigured() {
+      const k = String(FIREBASE_CONFIG?.apiKey || '').trim();
+      const p = String(FIREBASE_CONFIG?.projectId || '').trim();
+      return Boolean(k && p && !k.startsWith('YOUR_') && !p.startsWith('YOUR_'));
+    }
+
+    function initFirebase() {
+      if (!isFirebaseConfigured()) { setSyncStatus('local'); return false; }
+      if (fbReady && fbDb) return true;
+      if (typeof firebase === 'undefined' || typeof firebase.firestore !== 'function') {
+        setSyncStatus('offline');
+        return false;
+      }
+      try {
+        if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+        fbDb = firebase.firestore();
+        fbReady = true;
+        return true;
+      } catch (e) {
+        syncErrorMsg = e?.message || 'Firebase init failed';
+        setSyncStatus('error');
+        return false;
+      }
+    }
+
+    function isTripShared(tripId) {
+      return Boolean(tripId && cloudMeta.sharedTrips[tripId] && isFirebaseConfigured());
+    }
+
+    function isTripLocked(tripId) {
+      const hash = remotePinHashes[tripId] || '';
+      if (!hash) return false;
+      return cloudMeta.unlockedTrips[tripId] !== hash;
+    }
+
+    function setSyncStatus(status, msg = '') {
+      syncStatus = status;
+      if (msg) syncErrorMsg = msg;
+      else if (status !== 'error') syncErrorMsg = '';
+      if (typeof renderTopbar === 'function') renderTopbar();
+    }
+
+    function syncBadgeHtml() {
+      const map = {
+        local:   { cls: '',        label: 'Local Only' },
+        connecting: { cls: 'syncing', label: 'Connecting...' },
+        syncing: { cls: 'syncing', label: 'Syncing...' },
+        synced:  { cls: 'synced',  label: 'Live Synced' },
+        offline: { cls: 'offline', label: 'Offline' },
+        locked:  { cls: 'locked',  label: 'Locked (PIN)' },
+        error:   { cls: 'error',   label: 'Sync Error' }
+      };
+      const info = map[syncStatus] || map.local;
+      const clickAttr = currentTripId ? 'onclick="openShareModal()"' : `onclick="toast('${esc(syncErrorMsg || (syncStatus === 'local' ? 'Running in Local Only mode. Add FIREBASE_CONFIG to enable live sync.' : 'Cloud sync status: ' + info.label))}')"`;
+      return `<button type="button" class="sync-pill ${info.cls}" ${clickAttr} title="${esc(syncErrorMsg || 'Sync status — click for Share & Cloud Sync settings')}"><span class="dot"></span><span>${info.label}</span></button>`;
+    }
+
+    // Simple SHA-256 PIN hash with deterministic fallback for non-secure (file://) contexts
+    async function hashPin(pin) {
+      const clean = String(pin || '').trim();
+      if (!clean) return '';
+      try {
+        if (window.crypto && crypto.subtle) {
+          const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('tripflow-pin:' + clean));
+          return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+        }
+      } catch (e) {}
+      let h = 2166136261;
+      const s = 'tripflow-pin:' + clean;
+      for (let i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return 'fb-' + (h >>> 0).toString(16);
+    }
+
+    function getShareUrl(tripId) {
+      const base = window.location.href.split('?')[0].split('#')[0];
+      return `${base}?trip=${encodeURIComponent(tripId)}`;
+    }
+
+    function stripReceiptsForCloud(expenses) {
+      return (expenses || []).map(e => {
+        const copy = { ...e };
+        const has = Boolean(copy.receipt || copy.hasReceipt);
+        delete copy.receipt;
+        copy.hasReceipt = has;
+        return copy;
+      });
+    }
+
+    function buildTripSections(t) {
+      const linkedTodos = store.todos.filter(td => td.tripId === t.id);
+      return {
+        trip: t.trip,
+        members: t.members,
+        days: t.days,
+        items: t.items,
+        expenses: stripReceiptsForCloud(t.expenses),
+        todos: linkedTodos
+      };
+    }
+
+    function cacheSectionJson(tripId, sections) {
+      lastSectionJson[tripId] = {
+        trip: JSON.stringify(sections.trip),
+        members: JSON.stringify(sections.members),
+        days: JSON.stringify(sections.days),
+        items: JSON.stringify(sections.items),
+        expenses: JSON.stringify(sections.expenses),
+        todos: JSON.stringify(sections.todos)
+      };
+    }
+
+    function mergeById(localArr, remoteArr) {
+      if (!Array.isArray(remoteArr)) return localArr || [];
+      return remoteArr;
+    }
+
+    function scheduleCloudPush(tripId) {
+      if (!isTripShared(tripId)) return;
+      if (isTripLocked(tripId)) {
+        toast('This trip is PIN-locked. Unlock it in Share settings to save cloud changes.');
+        setSyncStatus('locked');
+        return;
+      }
+      if (!navigator.onLine) { setSyncStatus('offline'); return; }
+      clearTimeout(pushTimers[tripId]);
+      setSyncStatus('syncing');
+      pushTimers[tripId] = setTimeout(() => { pushTripToCloud(tripId); }, 420);
+    }
+
+    async function pushTripToCloud(tripId, forceFull = false) {
+      if (!initFirebase()) return;
+      const t = store.trips.find(x => x.id === tripId);
+      if (!t) return;
+      if (isTripLocked(tripId)) { setSyncStatus('locked'); return; }
+      const sections = buildTripSections(t);
+      const prev = lastSectionJson[tripId] || {};
+      const now = Date.now();
+      const docRef = fbDb.collection('trips').doc(tripId);
+      const patch = {};
+      const timesPatch = {};
+
+      ['trip', 'members', 'days', 'items', 'expenses', 'todos'].forEach(key => {
+        const ser = JSON.stringify(sections[key]);
+        if (forceFull || prev[key] !== ser) {
+          patch[key] = sections[key];
+          timesPatch[`sectionTimes.${key}`] = now;
+        }
+      });
+
+      if (!forceFull && Object.keys(patch).length === 0) {
+        setSyncStatus('synced');
+        return;
+      }
+
+      try {
+        setSyncStatus('syncing');
+        if (forceFull) {
+          await docRef.set({
+            id: t.id,
+            ...sections,
+            pinHash: remotePinHashes[tripId] || '',
+            updatedAt: now,
+            updatedBy: CLIENT_ID,
+            sectionTimes: { trip: now, members: now, days: now, items: now, expenses: now, todos: now }
+          }, { merge: true });
+          // Also upload any existing local receipts into subcollection docs
+          for (const e of (t.expenses || [])) {
+            if (e.receipt) await pushReceiptToCloud(tripId, e.id, e.receipt);
+          }
+        } else {
+          await docRef.update({
+            ...patch,
+            ...timesPatch,
+            updatedAt: now,
+            updatedBy: CLIENT_ID
+          }).catch(async err => {
+            if (err && (err.code === 'not-found' || String(err.message || '').includes('No document to update'))) {
+              await pushTripToCloud(tripId, true);
+              return;
+            }
+            throw err;
+          });
+        }
+        cacheSectionJson(tripId, sections);
+        setSyncStatus('synced');
+      } catch (e) {
+        console.warn('TripFlow cloud push error:', e);
+        setSyncStatus(navigator.onLine ? 'error' : 'offline', e?.message || 'Could not sync to Firestore');
+      }
+    }
+
+    async function pushReceiptToCloud(tripId, expId, dataUrl) {
+      if (!isTripShared(tripId) || isTripLocked(tripId) || !initFirebase()) return;
+      try {
+        const ref = fbDb.collection('trips').doc(tripId).collection('receipts').doc(expId);
+        if (dataUrl) {
+          receiptCache[tripId] = receiptCache[tripId] || {};
+          receiptCache[tripId][expId] = dataUrl;
+          await ref.set({ dataUrl, updatedAt: Date.now(), updatedBy: CLIENT_ID });
+        } else {
+          if (receiptCache[tripId]) delete receiptCache[tripId][expId];
+          await ref.delete().catch(() => {});
+        }
+      } catch (e) {
+        console.warn('TripFlow receipt sync error:', e);
+      }
+    }
+
+    function applyRemoteTripSnapshot(tripId, data) {
+      if (!data) return;
+      const incomingPin = typeof data.pinHash === 'string' ? data.pinHash : '';
+      remotePinHashes[tripId] = incomingPin;
+
+      // Ignore pure echo of our own write
+      if (data.updatedBy === CLIENT_ID && lastSectionJson[tripId]) {
+        if (currentTripId === tripId) setSyncStatus(isTripLocked(tripId) ? 'locked' : 'synced');
+        return;
+      }
+
+      isApplyingRemoteUpdate = true;
+      try {
+        const existingIdx = store.trips.findIndex(x => x.id === tripId);
+        const existing = existingIdx >= 0 ? store.trips[existingIdx] : null;
+        const rCache = receiptCache[tripId] || {};
+
+        // Preserve any local Base64 receipts when main doc strips them
+        const mergedExpenses = (Array.isArray(data.expenses) ? data.expenses : []).map(re => {
+          const prevExp = existing?.expenses?.find(x => x.id === re.id);
+          const localReceipt = rCache[re.id] !== undefined ? rCache[re.id] : (prevExp?.receipt || null);
+          return { ...re, receipt: re.hasReceipt === false ? null : localReceipt };
+        });
+
+        const normalized = normalizeTrip({
+          id: tripId,
+          trip: data.trip || existing?.trip || {},
+          members: Array.isArray(data.members) ? data.members : (existing?.members || []),
+          days: Array.isArray(data.days) ? data.days : (existing?.days || []),
+          items: Array.isArray(data.items) ? data.items : (existing?.items || []),
+          expenses: mergedExpenses
+        });
+
+        // If this client has a pending debounced push, keep local values for dirty sections
+        if (pushTimers[tripId] && existing && lastSectionJson[tripId]) {
+          const localSec = buildTripSections(existing);
+          const prevSec = lastSectionJson[tripId];
+          if (JSON.stringify(localSec.trip) !== prevSec.trip) normalized.trip = existing.trip;
+          if (JSON.stringify(localSec.members) !== prevSec.members) normalized.members = existing.members;
+          if (JSON.stringify(localSec.days) !== prevSec.days) normalized.days = existing.days;
+          if (JSON.stringify(localSec.items) !== prevSec.items) normalized.items = existing.items;
+          if (JSON.stringify(localSec.expenses) !== prevSec.expenses) normalized.expenses = existing.expenses;
+        }
+
+        if (existingIdx >= 0) store.trips[existingIdx] = normalized;
+        else store.trips.push(normalized);
+
+        // Merge linked To-Do items without touching other trips' or global todos
+        if (Array.isArray(data.todos)) {
+          const otherTodos = store.todos.filter(td => td.tripId !== tripId);
+          store.todos = [...data.todos, ...otherTodos];
+        }
+
+        // Persist to localStorage without triggering cloud push
+        save();
+        cacheSectionJson(tripId, buildTripSections(normalized));
+
+        if (currentTripId === tripId) {
+          if (!normalized.days.some(d => d.id === activeDayId)) {
+            activeDayId = normalized.days[0]?.id || null;
+          }
+          renderAll(true);
+          setSyncStatus(isTripLocked(tripId) ? 'locked' : 'synced');
+        } else if (!currentTripId) {
+          renderDashboard();
+        }
+      } finally {
+        isApplyingRemoteUpdate = false;
+      }
+    }
+
+    function subscribeToTrip(tripId) {
+      if (!tripId || !isTripShared(tripId)) return;
+      if (!initFirebase()) return;
+      if (activeUnsubs[tripId]) return; // already listening
+
+      setSyncStatus('connecting');
+      const docRef = fbDb.collection('trips').doc(tripId);
+      activeUnsubs[tripId] = docRef.onSnapshot(
+        snap => {
+          if (!snap.exists) {
+            if (currentTripId === tripId) setSyncStatus('synced');
+            return;
+          }
+          applyRemoteTripSnapshot(tripId, snap.data());
+        },
+        err => {
+          console.warn('TripFlow snapshot error:', err);
+          setSyncStatus(navigator.onLine ? 'error' : 'offline', err?.message || 'Realtime listener error');
+        }
+      );
+
+      // Listen to receipt subcollection so compressed images sync independently
+      receiptUnsubs[tripId] = docRef.collection('receipts').onSnapshot(qs => {
+        receiptCache[tripId] = receiptCache[tripId] || {};
+        let changed = false;
+        const t = store.trips.find(x => x.id === tripId);
+        qs.docChanges().forEach(chg => {
+          const expId = chg.doc.id;
+          if (chg.type === 'removed') {
+            delete receiptCache[tripId][expId];
+            const exp = t?.expenses?.find(x => x.id === expId);
+            if (exp && exp.receipt) { exp.receipt = null; changed = true; }
+          } else {
+            const dUrl = chg.doc.data()?.dataUrl || null;
+            if (receiptCache[tripId][expId] !== dUrl) {
+              receiptCache[tripId][expId] = dUrl;
+              const exp = t?.expenses?.find(x => x.id === expId);
+              if (exp && exp.receipt !== dUrl) { exp.receipt = dUrl; changed = true; }
+            }
+          }
+        });
+        if (changed) {
+          isApplyingRemoteUpdate = true;
+          try {
+            save();
+            if (currentTripId === tripId) renderLeft();
+          } finally {
+            isApplyingRemoteUpdate = false;
+          }
+        }
+      }, () => {});
+    }
+
+    function unsubscribeFromTrip(tripId) {
+      if (activeUnsubs[tripId]) { activeUnsubs[tripId](); delete activeUnsubs[tripId]; }
+      if (receiptUnsubs[tripId]) { receiptUnsubs[tripId](); delete receiptUnsubs[tripId]; }
+      clearTimeout(pushTimers[tripId]);
+      delete pushTimers[tripId];
+    }
+
+    async function enableCloudShare(tripId) {
+      if (!isFirebaseConfigured()) {
+        toast('Add your FIREBASE_CONFIG at the top of TripFlow-5.html first.');
+        return;
+      }
+      if (!initFirebase()) { toast('Firebase could not initialize. Check your config.'); return; }
+      cloudMeta.sharedTrips[tripId] = true;
+      saveCloudMeta();
+      await pushTripToCloud(tripId, true);
+      subscribeToTrip(tripId);
+      openShareModal();
+      toast('Cloud real-time sync enabled!');
+    }
+
+    function disableCloudShare(tripId) {
+      if (!confirm('Disconnect this device from live sync for this trip? Your local copy stays safe.')) return;
+      unsubscribeFromTrip(tripId);
+      delete cloudMeta.sharedTrips[tripId];
+      saveCloudMeta();
+      setSyncStatus(isFirebaseConfigured() ? 'local' : 'local');
+      openShareModal();
+      toast('Switched this trip to Local Only');
+    }
+
+    async function saveTripPin(ev, tripId) {
+      ev.preventDefault();
+      const pin = String(new FormData(ev.target).get('pin') || '').trim();
+      if (!pin) return;
+      if (!isTripShared(tripId) || !initFirebase()) {
+        toast('Enable Cloud Share first to set a trip passcode.');
+        return;
+      }
+      const hashed = await hashPin(pin);
+      remotePinHashes[tripId] = hashed;
+      cloudMeta.unlockedTrips[tripId] = hashed;
+      saveCloudMeta();
+      await fbDb.collection('trips').doc(tripId).set({ pinHash: hashed, updatedAt: Date.now(), updatedBy: CLIENT_ID }, { merge: true });
+      setSyncStatus('synced');
+      openShareModal();
+      toast('Trip passcode enabled');
+    }
+
+    async function clearTripPin(tripId) {
+      if (!confirm('Remove the passcode lock from this shared trip?')) return;
+      remotePinHashes[tripId] = '';
+      delete cloudMeta.unlockedTrips[tripId];
+      saveCloudMeta();
+      if (isTripShared(tripId) && initFirebase()) {
+        await fbDb.collection('trips').doc(tripId).set({ pinHash: '', updatedAt: Date.now(), updatedBy: CLIENT_ID }, { merge: true });
+      }
+      setSyncStatus('synced');
+      openShareModal();
+      toast('Passcode removed');
+    }
+
+    async function unlockTripWithPin(ev, tripId) {
+      ev.preventDefault();
+      const pin = String(new FormData(ev.target).get('pin') || '').trim();
+      const expected = remotePinHashes[tripId] || '';
+      const entered = await hashPin(pin);
+      if (entered && entered === expected) {
+        cloudMeta.unlockedTrips[tripId] = expected;
+        saveCloudMeta();
+        setSyncStatus('synced');
+        openShareModal();
+        toast('Trip unlocked! You can now edit.');
+      } else {
+        toast('Incorrect passcode. Please try again.');
+      }
+    }
+
+    async function handleStartupDeepLink() {
+      const params = new URLSearchParams(window.location.search);
+      const deepTripId = (params.get('trip') || '').trim();
+      if (!deepTripId) {
+        showDashboard();
+        return;
+      }
+      if (!isFirebaseConfigured()) {
+        if (store.trips.some(t => t.id === deepTripId)) {
+          openTrip(deepTripId);
+        } else {
+          showDashboard();
+          toast('Shared link opened, but FIREBASE_CONFIG is not configured yet.');
+        }
+        return;
+      }
+      if (!initFirebase()) { showDashboard(); return; }
+      cloudMeta.sharedTrips[deepTripId] = true;
+      saveCloudMeta();
+      setSyncStatus('connecting');
+      try {
+        const snap = await fbDb.collection('trips').doc(deepTripId).get();
+        if (snap.exists) {
+          applyRemoteTripSnapshot(deepTripId, snap.data());
+          subscribeToTrip(deepTripId);
+          openTrip(deepTripId);
+          if (isTripLocked(deepTripId)) toast('This shared trip is PIN-protected. Click Locked to unlock editing.');
+          return;
+        }
+        // Trip doesn't exist remotely yet; open local copy if available
+        if (store.trips.some(t => t.id === deepTripId)) {
+          openTrip(deepTripId);
+          subscribeToTrip(deepTripId);
+          return;
+        }
+        showDashboard();
+        toast('Shared trip not found in Firestore.');
+      } catch (e) {
+        if (store.trips.some(t => t.id === deepTripId)) openTrip(deepTripId);
+        else showDashboard();
+        setSyncStatus(navigator.onLine ? 'error' : 'offline', e?.message || 'Failed to load shared trip');
+        toast('Could not load shared trip (check connection or Firestore rules).');
+      }
+    }
+
+    window.addEventListener('online', () => {
+      if (currentTripId && isTripShared(currentTripId)) {
+        setSyncStatus('syncing');
+        pushTripToCloud(currentTripId);
+      }
+    });
+    window.addEventListener('offline', () => {
+      if (isFirebaseConfigured()) setSyncStatus('offline');
+    });
+
+    // -------------------------------------------------------------------------
+    // Top-level View Switching: Dashboard vs Trip Workspace
+    // -------------------------------------------------------------------------
+    function showDashboard() {
+      currentTripId = null;
+      selectedItemId = null;
+      syncStatus = isFirebaseConfigured() ? (navigator.onLine ? 'local' : 'offline') : 'local';
+      document.getElementById('dashboardView').classList.remove('hidden');
+      document.getElementById('tripView').classList.add('hidden');
+      document.getElementById('mobileNav').classList.add('hidden');
+      renderTopbar();
+      renderDashboard();
+    }
+
+    function openTrip(tripId) {
+      const t = store.trips.find(x => x.id === tripId);
+      if (!t) return;
+      currentTripId = tripId;
+      activeDayId = t.days[0]?.id || null;
+      selectedItemId = null;
+      leftTab = 'itinerary';
+      mobileTab = 'itinerary';
+      if (isTripShared(tripId)) {
+        cacheSectionJson(tripId, buildTripSections(t));
+        syncStatus = !navigator.onLine ? 'offline' : (isTripLocked(tripId) ? 'locked' : 'synced');
+        subscribeToTrip(tripId);
+      } else {
+        syncStatus = 'local';
+      }
+      document.getElementById('dashboardView').classList.add('hidden');
+      document.getElementById('tripView').classList.remove('hidden');
+      document.getElementById('tripView').dataset.mobile = 'itinerary';
+      document.getElementById('mobileNav').classList.remove('hidden');
+      document.querySelectorAll('#deskTabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === 'itinerary'));
+      document.querySelectorAll('#mobileNav button').forEach(b => b.classList.toggle('active', b.dataset.tab === 'itinerary'));
+      renderAll(false);
+      if (!map) initMap();
+      else { setTimeout(() => { map.invalidateSize(); renderMap(); }, 60); }
+    }
+
+    function renderTopbar() {
+      const bar = document.getElementById('topbar');
+      const pct = storageUsedPct();
+      if (!currentTripId) {
+        bar.innerHTML = `
+          <div class="brand">
+            <div class="logo">T</div>
+            <div class="title-wrap">
+              <div class="title-row">
+                <h1>TripFlow</h1>
+                <span class="pill hide-mobile">${store.trips.length} trip${store.trips.length===1?'':'s'}</span>
+                ${syncBadgeHtml()}
+                ${pct >= 80 ? `<span class="pill pill-warn">Storage ${pct}%</span>` : ''}
+              </div>
+              <p class="subtitle hide-mobile">Multi-trip planner, interactive map &amp; expense splitter</p>
+            </div>
+          </div>
+          <div class="actions">
+            <button class="btn btn-sm" onclick="triggerImport('workspace')">Import<span class="hide-mobile"> JSON</span></button>
+            <button class="btn btn-sm" onclick="exportWorkspaceJson()">Export<span class="hide-mobile"> JSON</span></button>
+            <button class="btn btn-sm btn-primary" onclick="openNewTripModal()">+ New<span class="hide-mobile"> Trip</span></button>
+          </div>
+        `;
+        return;
+      }
+
+      const t = getTrip();
+      const pending = t.items.filter(i => i.booking === 'not_booked').length;
+      document.getElementById('deskBookCount').textContent = pending;
+      document.getElementById('mobBookCount').textContent = pending > 0 ? `(${pending})` : '';
+
+      bar.innerHTML = `
+        <div class="brand">
+          <button class="btn btn-sm" onclick="showDashboard()" title="Back to Dashboard">← All Trips</button>
+          <div class="title-wrap">
+            <div class="title-row">
+              <h1>${esc(t.trip.title)}</h1>
+              ${syncBadgeHtml()}
+              ${pct >= 80 ? `<span class="pill pill-warn">Storage ${pct}%</span>` : ''}
+            </div>
+            <p class="subtitle">${esc(t.trip.startDate)} – ${esc(t.trip.endDate)} · ${t.days.length}d · ${t.members.length} travelers · ${esc(t.trip.baseCurrency)}</p>
+          </div>
+        </div>
+        <div class="actions">
+          <div class="avatars hide-mobile">
+            ${t.members.slice(0,4).map(m => `<div class="avatar" style="background:${m.color}" title="${esc(m.name)}">${esc(m.name[0].toUpperCase())}</div>`).join('')}
+          </div>
+          <button class="btn hide-mobile" onclick="window.print()">Print</button>
+          <button class="btn hide-mobile" onclick="triggerImport('trip')">Import</button>
+          <button class="btn hide-mobile" onclick="exportCurrentTripJson()">Export</button>
+          <button class="btn btn-dark" onclick="openShareModal()">Share</button>
+        </div>
+      `;
+    }
+
+    // -------------------------------------------------------------------------
+    // Dashboard (Left ~70% 2-col trip grid + '+' card, Right ~30% To-Do List)
+    // -------------------------------------------------------------------------
+    function renderDashboard() {
+      const box = document.getElementById('dashboardView');
+      const pct = storageUsedPct();
+      const sortedTrips = [...store.trips].sort((a, b) => ddayInfo(a.trip.startDate).sort - ddayInfo(b.trip.startDate).sort);
+
+      const tripCardsHtml = sortedTrips.map(t => {
+        const dd = ddayInfo(t.trip.startDate);
+        const totalSpend = t.expenses.reduce((s, e) => s + (e.base || 0), 0);
+        const pendingCount = t.items.filter(i => i.booking === 'not_booked').length;
+        return `
+          <div class="trip-card" onclick="openTrip('${t.id}')">
+            <div>
+              <div class="trip-card-top">
+                <span class="dday-badge ${dd.cls}">${dd.label}</span>
+                <button class="btn-danger btn-xs" title="Delete trip" onclick="event.stopPropagation();confirmDeleteTrip('${t.id}')">Delete</button>
+              </div>
+              <h3>${esc(t.trip.title)}</h3>
+              ${t.trip.destination ? `<div class="t-dest">${esc(t.trip.destination)}</div>` : ''}
+              <div class="t-meta">${esc(t.trip.startDate)} – ${esc(t.trip.endDate)} · ${t.days.length} day${t.days.length===1?'':'s'}</div>
+            </div>
+            <div class="trip-card-foot">
+              <span>${t.items.length} stops · ${t.members.length} travelers${pendingCount ? ` · <strong style="color:#b45309">${pendingCount} to book</strong>` : ''}</span>
+              <strong class="mono" style="color:#0f172a">${fmt(totalSpend, t.trip.baseCurrency)}</strong>
+            </div>
+          </div>
+        `;
+      }).join('') + `
+        <button class="trip-card-add" onclick="openNewTripModal()">
+          <div class="plus-icon">+</div>
+          <span style="font-size:13px;font-weight:700">Create New Trip</span>
+        </button>
+      `;
+
+      const filteredTodos = store.todos.filter(td => {
+        if (todoFilter === 'all') return true;
+        if (todoFilter === 'general') return !td.tripId;
+        return td.tripId === todoFilter;
+      });
+      const openCount = filteredTodos.filter(x => !x.done).length;
+      const tripTitleById = Object.fromEntries(store.trips.map(t => [t.id, t.trip.title]));
+
+      const todosHtml = filteredTodos.length ? filteredTodos.map(td => {
+        const tag = td.tripId && tripTitleById[td.tripId]
+          ? `<span class="todo-tag trip">${esc(tripTitleById[td.tripId])}</span>`
+          : `<span class="todo-tag">General</span>`;
+        const due = td.dueDate ? `<span class="todo-tag due">Due ${esc(td.dueDate)}</span>` : '';
+        return `
+          <div class="todo-item ${td.done ? 'done' : ''}">
+            <input type="checkbox" ${td.done ? 'checked' : ''} onchange="toggleTodo('${td.id}')" />
+            <div class="todo-item-body">
+              <div class="todo-item-text">${esc(td.text)}</div>
+              <div class="todo-tags">${tag}${due}</div>
+            </div>
+            <button class="btn-danger btn-xs" onclick="deleteTodo('${td.id}')" title="Delete task">✕</button>
+          </div>
+        `;
+      }).join('') : `<div style="text-align:center;font-size:12px;color:#64748b;padding:18px 8px">No tasks matching this filter.</div>`;
+
+      box.innerHTML = `
+        <div class="dash-inner">
+          <section>
+            ${pct >= 80 ? `<div class="warn-banner"><span>Local storage is ${pct}% full. Export a backup or remove old receipt photos to avoid saving errors.</span><button class="btn btn-sm" onclick="exportWorkspaceJson()">Backup Now</button></div>` : ''}
+            <div class="dash-head">
+              <div>
+                <h2>All Trips</h2>
+                <p>Sorted by nearest departure (D-day countdown)</p>
+              </div>
+            </div>
+            <div class="trip-grid">${tripCardsHtml}</div>
+          </section>
+
+          <aside class="todo-sidebar">
+            <h2>To-Do List</h2>
+            <div class="t-sub">${openCount} pending · ${filteredTodos.length - openCount} completed</div>
+            <form class="todo-form" onsubmit="addTodoForm(event)">
+              <input type="text" name="text" required placeholder="Add a task (e.g. Renew passport)..." />
+              <div class="todo-row-2">
+                <select name="tripId">
+                  <option value="">General</option>
+                  ${store.trips.map(t => `<option value="${t.id}" ${todoFilter===t.id?'selected':''}>${esc(t.trip.title)}</option>`).join('')}
+                </select>
+                <input type="date" name="dueDate" title="Optional due date" />
+              </div>
+              <button type="submit" class="btn btn-primary" style="justify-content:center">+ Add Task</button>
+            </form>
+            <div class="todo-filter">
+              <span>Filter:</span>
+              <select style="width:auto;max-width:190px" onchange="todoFilter=this.value;renderDashboard()">
+                <option value="all" ${todoFilter==='all'?'selected':''}>All Tasks</option>
+                <option value="general" ${todoFilter==='general'?'selected':''}>General Only</option>
+                ${store.trips.map(t => `<option value="${t.id}" ${todoFilter===t.id?'selected':''}>${esc(t.trip.title)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="todo-list">${todosHtml}</div>
+          </aside>
+        </div>
+      `;
+    }
+
+    function addTodoForm(ev) {
+      ev.preventDefault();
+      const fd = new FormData(ev.target);
+      const text = String(fd.get('text') || '').trim();
+      if (!text) return;
+      const tripId = String(fd.get('tripId') || '') || null;
+      store.todos.unshift({
+        id: uid('td-'),
+        text,
+        done: false,
+        tripId,
+        dueDate: String(fd.get('dueDate') || '')
+      });
+      save(tripId); renderDashboard(); toast('Task added');
+    }
+    function toggleTodo(id) {
+      const td = store.todos.find(x => x.id === id); if (!td) return;
+      td.done = !td.done; save(td.tripId); renderDashboard();
+    }
+    function deleteTodo(id) {
+      if (!confirm('Are you sure you want to delete this?')) return;
+      const td = store.todos.find(x => x.id === id);
+      store.todos = store.todos.filter(x => x.id !== id);
+      save(td?.tripId || null); renderDashboard();
+    }
+
+    function openNewTripModal() {
+      const today = new Date();
+      const startDef = new Date(today.getTime() + 30 * 86400000).toISOString().slice(0,10);
+      const endDef = new Date(today.getTime() + 32 * 86400000).toISOString().slice(0,10);
+      document.getElementById('modalRoot').innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal" onclick="event.stopPropagation()">
+            <div class="modal-head"><h2>Create New Trip</h2><button class="btn btn-sm" onclick="closeModal()">Close</button></div>
+            <form onsubmit="createNewTripForm(event)">
+              <div class="field"><label>Trip Title *</label><input name="title" required placeholder="e.g. Seoul Autumn Food Trip" /></div>
+              <div class="field"><label>Destination / Summary</label><input name="destination" placeholder="e.g. Seoul, South Korea" /></div>
+              <div class="grid-2">
+                <div class="field"><label>Start Date *</label><input type="date" name="startDate" required value="${startDef}" /></div>
+                <div class="field"><label>End Date *</label><input type="date" name="endDate" required value="${endDef}" /></div>
+              </div>
+              <div class="grid-2">
+                <div class="field"><label>Base Currency</label><select name="baseCurrency">${Object.keys(SYMBOLS).map(c => `<option value="${c}" ${c==='HKD'?'selected':''}>${c}</option>`).join('')}</select></div>
+                <div class="field"><label>Optional Trip Budget</label><input type="number" step="0.01" min="0" name="budget" placeholder="e.g. 8000" /></div>
+              </div>
+              <div class="field"><label>Travelers (comma-separated)</label><input name="members" value="Alice, Bob" placeholder="Alice, Bob, Chloe" /></div>
+              <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">
+                <button type="button" class="btn" onclick="closeModal()">Cancel</button>
+                <button type="submit" class="btn btn-primary">Create Trip</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+    }
+
+    function createNewTripForm(ev) {
+      ev.preventDefault();
+      const fd = new FormData(ev.target);
+      const title = String(fd.get('title') || '').trim();
+      const startDate = String(fd.get('startDate') || '');
+      const endDate = String(fd.get('endDate') || startDate);
+      if (!title || !startDate) return;
+
+      const sDt = new Date(startDate + 'T00:00:00');
+      const eDt = new Date(endDate + 'T00:00:00');
+      const dayCount = Math.min(30, Math.max(1, Math.round((eDt - sDt) / 86400000) + 1));
+      const days = [];
+      for (let i = 0; i < dayCount; i++) {
+        const dt = new Date(sDt.getTime() + i * 86400000);
+        days.push({ id: uid('d-'), num: i + 1, date: dt.toISOString().slice(0,10), label: i === 0 ? 'Arrival' : `Day ${i+1}` });
+      }
+      const memberNames = String(fd.get('members') || 'Traveler 1').split(',').map(s => s.trim()).filter(Boolean);
+      const members = (memberNames.length ? memberNames : ['Traveler 1']).map((name, idx) => ({
+        id: uid('m-'), name, color: DAY_COLORS[idx % DAY_COLORS.length]
+      }));
+      const budgetRaw = String(fd.get('budget') || '').trim();
+
+      const newTrip = {
+        id: uid('trip-'),
+        trip: {
+          title,
+          destination: String(fd.get('destination') || '').trim(),
+          baseCurrency: String(fd.get('baseCurrency') || 'HKD'),
+          startDate,
+          endDate: days[days.length - 1].date,
+          budget: budgetRaw && Number(budgetRaw) > 0 ? Number(budgetRaw) : null
+        },
+        members,
+        days,
+        items: [],
+        expenses: []
+      };
+      store.trips.push(newTrip);
+      save(); closeModal();
+      openTrip(newTrip.id);
+      toast(`Created "${title}"`);
+    }
+
+    function confirmDeleteTrip(tripId) {
+      const t = store.trips.find(x => x.id === tripId); if (!t) return;
+      document.getElementById('modalRoot').innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal" style="max-width:400px" onclick="event.stopPropagation()">
+            <div class="modal-head"><h2>Delete Trip?</h2><button class="btn btn-sm" onclick="closeModal()">Close</button></div>
+            <p style="font-size:13px;color:#475569;margin-top:0">Are you sure you want to delete <strong>${esc(t.trip.title)}</strong> and all its stops and expenses? Tasks tagged to it will become <em>General</em>.</p>
+            <div style="display:flex;justify-content:flex-end;gap:8px">
+              <button class="btn" onclick="closeModal()">Cancel</button>
+              <button class="btn btn-danger-solid" onclick="deleteTrip('${tripId}')">Delete Trip</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+    function deleteTrip(tripId) {
+      if (!confirm('Are you sure you want to delete this?')) return;
+      store.trips = store.trips.filter(t => t.id !== tripId);
+      store.todos.forEach(td => { if (td.tripId === tripId) td.tripId = null; });
+      if (todoFilter === tripId) todoFilter = 'all';
+      save(); closeModal(); renderTopbar(); renderDashboard(); toast('Trip deleted');
+    }
+
+    // -------------------------------------------------------------------------
+    // JSON Export & Import (Full Workspace & Single Trip)
+    // -------------------------------------------------------------------------
+    function downloadJsonFile(obj, filename) {
+      const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = filename; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    function exportWorkspaceJson() {
+      downloadJsonFile({ version: 2, exportedAt: new Date().toISOString(), trips: store.trips, todos: store.todos }, 'tripflow-workspace-backup.json');
+      toast('Exported full workspace backup');
+    }
+    function exportCurrentTripJson() {
+      const t = getTrip(); if (!t) return;
+      const slug = t.trip.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'trip';
+      downloadJsonFile({ version: 2, type: 'single-trip', tripData: t }, `tripflow-${slug}.json`);
+      toast('Exported trip JSON');
+    }
+    function triggerImport(mode) {
+      importMode = mode;
+      const inp = document.getElementById('jsonImportInput');
+      inp.value = '';
+      inp.click();
+    }
+    function handleJsonImport(ev) {
+      const file = ev.target.files?.[0]; if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result));
+          if (importMode === 'workspace' && parsed && Array.isArray(parsed.trips)) {
+            if (!confirm(`Import full backup with ${parsed.trips.length} trip(s) and ${(parsed.todos||[]).length} task(s)? This will replace your current dashboard.`)) return;
+            store = {
+              version: 2,
+              activeTripId: null,
+              trips: parsed.trips.map(normalizeTrip),
+              todos: Array.isArray(parsed.todos) ? parsed.todos : []
+            };
+            save(); renderTopbar(); renderDashboard(); toast('Full workspace restored');
+            return;
+          }
+          // Handle single-trip v2 export OR legacy v1 export
+          const candidate = parsed?.type === 'single-trip' ? parsed.tripData : (parsed?.trip && Array.isArray(parsed.days) ? parsed : null);
+          if (candidate) {
+            const norm = normalizeTrip(candidate);
+            norm.id = uid('trip-'); // avoid colliding with existing trip id
+            store.trips.push(norm);
+            save();
+            if (currentTripId) openTrip(norm.id);
+            else { renderTopbar(); renderDashboard(); }
+            toast(`Imported trip "${norm.trip.title}"`);
+            return;
+          }
+          toast('Invalid JSON format for TripFlow backup.');
+        } catch (e) {
+          toast('Could not read JSON file.');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    // -------------------------------------------------------------------------
+    // Map (CartoDB Voyager tiles + ArcGIS fallback for local file:// safety)
+    // -------------------------------------------------------------------------
+    function initMap() {
+      if (typeof L === 'undefined') {
+        document.getElementById('map').innerHTML = '<div style="display:grid;place-items:center;height:100%;font-size:13px;color:#475569;padding:20px;text-align:center;">Map library failed to load offline.<br>Itinerary &amp; Expense Calculator remain fully interactive.</div>';
+        return;
+      }
+      map = L.map('map', { center: [35.6762, 139.6503], zoom: 12, zoomControl: false });
+      L.control.zoom({ position: 'bottomright' }).addTo(map);
+      attachTileLayer(PRIMARY_TILE_URL, 'Tiles &copy; Esri', null, true);
+      layerGroup = L.layerGroup().addTo(map);
+      renderMap();
+    }
+
+    function attachTileLayer(url, attribution, subdomains, allowFallback) {
+      if (activeTileLayer && map) map.removeLayer(activeTileLayer);
+      tileErrorCount = 0;
+      const opts = { attribution, maxZoom: 19 };
+      if (subdomains) opts.subdomains = subdomains;
+      activeTileLayer = L.tileLayer(url, opts).addTo(map);
+      if (allowFallback) {
+        activeTileLayer.on('tileerror', () => {
+          tileErrorCount++;
+          if (tileErrorCount >= 4) {
+            attachTileLayer(FALLBACK_TILE_URL, '&copy; OpenStreetMap contributors', null, false);
+            toast('Switched to fallback map tiles');
+          }
+        });
+      }
+    }
+
+    function renderMap() {
+      const t = getTrip();
+      if (!t || !map || !layerGroup) return;
+      layerGroup.clearLayers();
+      markers = {};
+      const visibleDays = mapAllDays ? t.days : t.days.filter(d => d.id === activeDayId);
+      const bounds = [];
+
+      document.getElementById('mapLegend').innerHTML = t.days.map(d =>
+        `<span class="legend-pill" style="opacity:${mapAllDays || d.id === activeDayId ? 1 : 0.55}"><span class="dot" style="background:${getColor(d.num)}"></span>Day ${d.num}</span>`
+      ).join('');
+
+      visibleDays.forEach(d => {
+        const col = getColor(d.num);
+        const list = t.items.filter(i => i.dayId === d.id && typeof i.lat === 'number' && typeof i.lng === 'number');
+        const coords = [];
+        list.forEach((it, idx) => {
+          coords.push([it.lat, it.lng]);
+          bounds.push([it.lat, it.lng]);
+          const lbl = mapAllDays ? `${d.num}.${idx+1}` : `${idx+1}`;
+          const isSel = it.id === selectedItemId;
+          const icon = L.divIcon({
+            className: 'tf-pin',
+            html: `<div class="tf-pin-badge${isSel ? ' selected' : ''}" style="background:${col};width:${lbl.length>2?34:30}px">${lbl}</div>`,
+            iconSize: [lbl.length>2?34:30, 30],
+            iconAnchor: [lbl.length>2?17:15, 15]
+          });
+          const m = L.marker([it.lat, it.lng], { icon, zIndexOffset: isSel ? 1000 : idx })
+            .bindPopup(`<div style="min-width:170px"><div style="font-size:10px;font-weight:700;color:${col}">DAY ${d.num} · #${idx+1} · ${esc(it.category.toUpperCase())}</div><div style="font-weight:700;font-size:13px;margin:2px 0">${esc(it.title)}</div><div style="font-size:11px;color:#64748b">${esc(it.addr)}</div><a href="${gmaps(it)}" target="_blank" rel="noopener" style="display:inline-block;margin-top:6px;font-size:11px;font-weight:700;color:#0d9488;text-decoration:none">Open in Google Maps →</a></div>`)
+            .on('click', () => { selectedItemId = it.id; activeDayId = it.dayId; renderAll(false); });
+          m.addTo(layerGroup);
+          markers[it.id] = m;
+        });
+        if (coords.length >= 2) {
+          L.polyline(coords, { color: col, weight: 3, opacity: 0.8, dashArray: '6, 8' }).addTo(layerGroup);
+        }
+      });
+
+      if (selectedItemId && markers[selectedItemId]) {
+        map.panTo(markers[selectedItemId].getLatLng(), { animate: true });
+        markers[selectedItemId].openPopup();
+      } else if (bounds.length) {
+        map.fitBounds(L.latLngBounds(bounds), { padding: [46, 46], maxZoom: 14 });
+      }
+    }
+
+    function setMapScope(all) {
+      mapAllDays = all;
+      document.getElementById('mapBtnActive').classList.toggle('active', !all);
+      document.getElementById('mapBtnAll').classList.toggle('active', all);
+      renderMap();
+    }
+
+    function switchTab(desk, mob) {
+      leftTab = desk; mobileTab = mob;
+      document.getElementById('tripView').dataset.mobile = mob;
+      document.querySelectorAll('#deskTabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === desk));
+      document.querySelectorAll('#mobileNav button').forEach(b => b.classList.toggle('active', b.dataset.tab === mob));
+      renderLeft();
+      if (mob === 'map' && map) setTimeout(() => map.invalidateSize(), 60);
+    }
+
+    function renderAll(updateMap = true) {
+      renderTopbar();
+      renderLeft();
+      if (updateMap) renderMap();
+    }
+
+    function renderLeft() {
+      const box = document.getElementById('leftContent');
+      if (leftTab === 'itinerary') box.innerHTML = renderItineraryHtml();
+      else if (leftTab === 'expenses') box.innerHTML = renderExpensesHtml();
+      else box.innerHTML = renderBookingsHtml();
+      if (leftTab === 'itinerary') attachDragHandlers();
+    }
+
+    // -------------------------------------------------------------------------
+    // Itinerary & Day Management
+    // -------------------------------------------------------------------------
+    function renderItineraryHtml() {
+      const t = getTrip(); if (!t) return '';
+      const day = t.days.find(d => d.id === activeDayId) || t.days[0];
+      activeDayId = day.id;
+      const dayColor = getColor(day.num);
+      const dayItems = t.items.filter(i => i.dayId === day.id);
+
+      const strip = t.days.map(d => {
+        const cnt = t.items.filter(i => i.dayId === d.id).length;
+        return `<button class="day-tab ${d.id===day.id?'active':''}" onclick="selectDay('${d.id}')">
+          <div class="d-top"><span class="dot" style="background:${getColor(d.num)}"></span>Day ${d.num} <span style="opacity:.7;font-size:10px">${cnt}</span></div>
+          <div class="d-date">${esc(d.date)}</div>
+        </button>`;
+      }).join('') + `<button class="day-tab" style="border-style:dashed" onclick="addDay()">+ Day</button>`;
+
+      const cards = dayItems.map((it, idx) => {
+        const next = dayItems[idx + 1];
+        const leg = next ? legText(it, next) : null;
+        const bLbl = it.booking === 'booked' ? 'Booked' : it.booking === 'not_booked' ? 'Not Booked' : 'N/A';
+        return `
+          <div class="card ${it.id===selectedItemId?'selected':''}" draggable="true" data-id="${it.id}" onclick="selectItem('${it.id}')">
+            <div class="card-row">
+              <div class="card-left">
+                <span class="drag-grip" title="Drag to reorder">⋮⋮</span>
+                <span class="num-badge" style="background:${dayColor}">${idx+1}</span>
+                <div class="reorder-btns">
+                  <button type="button" title="Move up" ${idx===0?'disabled':''} onclick="event.stopPropagation();moveStop('${it.id}', -1)">↑</button>
+                  <button type="button" title="Move down" ${idx===dayItems.length-1?'disabled':''} onclick="event.stopPropagation();moveStop('${it.id}', 1)">↓</button>
+                </div>
+              </div>
+              <div class="card-body">
+                <div class="meta-row">
+                  <span class="chip chip-${it.category}">${esc(it.category)}</span>
+                  ${it.start ? `<span class="time-txt">${esc(it.start)}${it.end ? '–'+esc(it.end) : ''}</span>` : ''}
+                  ${it.durationMin ? `<span class="chip">${it.durationMin} min</span>` : ''}
+                  <button class="chip chip-${it.booking}" style="margin-left:auto" onclick="event.stopPropagation();cycleBooking('${it.id}')" title="Cycle booking status">${bLbl}</button>
+                </div>
+                <div class="card-title">${esc(it.title)}</div>
+                ${it.addr ? `<div class="card-addr">${esc(it.addr)}</div>` : ''}
+                ${it.bookingRef ? `<div class="ref-row">Ref: <code>${esc(it.bookingRef)}</code> <button class="btn btn-xs" onclick="event.stopPropagation();copyText('${esc(it.bookingRef).replace(/'/g,"\\'")}','booking ref')">Copy</button></div>` : ''}
+                ${it.notes ? `<div class="card-notes">${esc(it.notes)}</div>` : ''}
+                <div class="card-foot">
+                  <a class="gmaps-link" href="${gmaps(it)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Open in Google Maps ↗</a>
+                  <div>
+                    <button class="btn btn-sm" onclick="event.stopPropagation();openItemModal('${it.id}')">Edit</button>
+                    <button class="btn-danger" onclick="event.stopPropagation();deleteItem('${it.id}')" title="Delete">✕</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          ${next ? `<div class="leg-connector"><div class="leg-line"></div><span class="leg-pill">${leg || 'No coords yet'}</span></div>` : ''}
+        `;
+      }).join('');
+
+      return `
+        <div class="day-strip">${strip}</div>
+        <div class="section-head">
+          <div>
+            <h2><span class="dot" style="background:${dayColor};width:10px;height:10px"></span>Day ${day.num} · ${esc(day.label)}</h2>
+            <p>Drag or use ↑/↓ to reorder · Route updates on map</p>
+          </div>
+          <div style="display:flex;gap:6px">
+            ${t.days.length > 1 ? `<button class="btn btn-sm" style="color:var(--rose-tx)" onclick="confirmDeleteDay('${day.id}')">Delete Day</button>` : ''}
+            <button class="btn btn-primary" onclick="openItemModal(null)">+ Add Stop</button>
+          </div>
+        </div>
+        ${cards || '<div class="panel" style="text-align:center;color:#64748b">No stops planned yet. Click <strong>+ Add Stop</strong> to begin.</div>'}
+      `;
+    }
+
+    function selectDay(id) { activeDayId = id; selectedItemId = null; renderAll(true); }
+    function selectItem(id) { selectedItemId = id; renderAll(true); }
+    function addDay() {
+      const t = getTrip(); if (!t) return;
+      const nextNum = t.days.length + 1;
+      const last = t.days[t.days.length - 1];
+      const dt = new Date(last.date + 'T00:00:00'); dt.setDate(dt.getDate() + 1);
+      const id = uid('d-');
+      const iso = dt.toISOString().slice(0,10);
+      t.days.push({ id, num: nextNum, date: iso, label: 'Day ' + nextNum });
+      t.trip.endDate = iso > t.trip.endDate ? iso : t.trip.endDate;
+      activeDayId = id; save(); renderAll(true); toast('Added Day ' + nextNum);
+    }
+
+    function confirmDeleteDay(dayId) {
+      const t = getTrip(); if (!t || t.days.length <= 1) return;
+      const d = t.days.find(x => x.id === dayId); if (!d) return;
+      const count = t.items.filter(i => i.dayId === dayId).length;
+      const targetDay = t.days.find(x => x.id !== dayId);
+      document.getElementById('modalRoot').innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal" style="max-width:420px" onclick="event.stopPropagation()">
+            <div class="modal-head"><h2>Delete Day ${d.num}?</h2><button class="btn btn-sm" onclick="closeModal()">Close</button></div>
+            <p style="font-size:13px;color:#475569;margin-top:0">
+              ${count > 0 ? `Day ${d.num} has <strong>${count} stop${count===1?'':'s'}</strong>. Would you like to move them to Day ${targetDay.num} or delete them?` : `Remove empty Day ${d.num} (${esc(d.date)})?`}
+            </p>
+            <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap">
+              <button class="btn" onclick="closeModal()">Cancel</button>
+              ${count > 0 ? `<button class="btn btn-primary" onclick="deleteDay('${dayId}', 'move')">Move to Day ${targetDay.num}</button>` : ''}
+              <button class="btn btn-danger-solid" onclick="deleteDay('${dayId}', 'drop')">${count > 0 ? 'Delete Stops Too' : 'Delete Day'}</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+    function deleteDay(dayId, mode) {
+      const t = getTrip(); if (!t || t.days.length <= 1) return;
+      if (!confirm('Are you sure you want to delete this?')) return;
+      const targetDay = t.days.find(x => x.id !== dayId);
+      if (mode === 'move' && targetDay) {
+        t.items.forEach(i => { if (i.dayId === dayId) i.dayId = targetDay.id; });
+        rechainDayTimes(t, targetDay.id);
+      } else {
+        t.items = t.items.filter(i => i.dayId !== dayId);
+      }
+      t.days = t.days.filter(d => d.id !== dayId);
+      t.days.forEach((d, idx) => { d.num = idx + 1; });
+      activeDayId = t.days[0].id;
+      selectedItemId = null;
+      save(); closeModal(); renderAll(true); toast('Day deleted');
+    }
+
+    function moveStop(id, dir) {
+      const t = getTrip(); if (!t) return;
+      const dayItems = t.items.filter(i => i.dayId === activeDayId);
+      const localIdx = dayItems.findIndex(i => i.id === id);
+      const swapIdx = localIdx + dir;
+      if (localIdx < 0 || swapIdx < 0 || swapIdx >= dayItems.length) return;
+      const globalA = t.items.findIndex(i => i.id === dayItems[localIdx].id);
+      const globalB = t.items.findIndex(i => i.id === dayItems[swapIdx].id);
+      const tmp = t.items[globalA];
+      t.items[globalA] = t.items[globalB];
+      t.items[globalB] = tmp;
+      rechainDayTimes(t, activeDayId);
+      save(); renderAll(true);
+    }
+
+    function attachDragHandlers() {
+      const t = getTrip(); if (!t) return;
+      document.querySelectorAll('.card[draggable="true"]').forEach(card => {
+        card.addEventListener('dragstart', () => { dragId = card.dataset.id; card.classList.add('dragging'); });
+        card.addEventListener('dragend', () => { card.classList.remove('dragging'); dragId = null; });
+        card.addEventListener('dragover', e => e.preventDefault());
+        card.addEventListener('drop', e => {
+          e.preventDefault();
+          const targetId = card.dataset.id;
+          if (!dragId || dragId === targetId) return;
+          const fromIdx = t.items.findIndex(i => i.id === dragId);
+          const toIdx = t.items.findIndex(i => i.id === targetId);
+          if (fromIdx < 0 || toIdx < 0) return;
+          const [moved] = t.items.splice(fromIdx, 1);
+          t.items.splice(toIdx, 0, moved);
+          rechainDayTimes(t, moved.dayId);
+          save(); renderAll(true);
+        });
+      });
+    }
+
+    function cycleBooking(id) {
+      const t = getTrip(); if (!t) return;
+      const it = t.items.find(i => i.id === id); if (!it) return;
+      it.booking = it.booking === 'not_booked' ? 'booked' : it.booking === 'booked' ? 'na' : 'not_booked';
+      save(); renderAll(false);
+    }
+    function markBooked(id) {
+      const t = getTrip(); if (!t) return;
+      const it = t.items.find(i => i.id === id); if (!it) return;
+      it.booking = 'booked'; save(); renderAll(false); toast('Marked as Booked');
+    }
+    function deleteItem(id) {
+      const t = getTrip(); if (!t) return;
+      const target = t.items.find(i => i.id === id); if (!target) return;
+      if (!confirm('Are you sure you want to delete this?')) return;
+      t.items = t.items.filter(i => i.id !== id);
+      if (selectedItemId === id) selectedItemId = null;
+      rechainDayTimes(t, target.dayId);
+      save(); renderAll(true); toast('Stop removed');
+    }
+
+    // Add/Edit Stop Modal with Free Nominatim Place Search
+    function openItemModal(editId) {
+      const t = getTrip(); if (!t) return;
+      const it = editId ? t.items.find(i => i.id === editId) : null;
+      const targetDayId = it ? it.dayId : activeDayId;
+      document.getElementById('modalRoot').innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal" onclick="event.stopPropagation()">
+            <div class="modal-head"><h2>${it ? 'Edit Stop' : 'Add Stop'}</h2><button class="btn btn-sm" onclick="closeModal()">Close</button></div>
+
+            <div class="search-box">
+              <label style="display:block;font-size:11px;font-weight:700;color:#334155;margin-bottom:5px">Place Search (OpenStreetMap Nominatim — Free)</label>
+              <div style="display:flex;gap:6px">
+                <input type="text" id="nomQuery" placeholder="Search place name, landmark, restaurant..." style="flex:1;border:1px solid var(--border);border-radius:8px;padding:6px 9px;font-size:12px" onkeydown="if(event.key==='Enter'){event.preventDefault();runNominatimSearch();}" />
+                <button type="button" class="btn btn-dark btn-sm" id="nomBtn" onclick="runNominatimSearch()">Search</button>
+              </div>
+              <div id="nomStatus" style="font-size:11px;color:#64748b;margin-top:4px"></div>
+              <ul class="search-results hidden" id="nomResults"></ul>
+            </div>
+
+            <form id="itemForm" onsubmit="saveItemForm(event, '${it ? it.id : ''}')">
+              <div class="field"><label>Title *</label><input name="title" id="fTitle" required value="${esc(it?.title||'')}" placeholder="e.g. Tokyo Tower" /></div>
+              <div class="grid-3">
+                <div class="field"><label>Trip Day</label><select name="dayId">
+                  ${t.days.map(d => `<option value="${d.id}" ${d.id===targetDayId?'selected':''}>Day ${d.num} · ${esc(d.label)}</option>`).join('')}
+                </select></div>
+                <div class="field"><label>Category</label><select name="category">
+                  <option value="place" ${it?.category==='place'?'selected':''}>Place</option>
+                  <option value="eat" ${it?.category==='eat'?'selected':''}>Eat</option>
+                  <option value="hotel" ${it?.category==='hotel'?'selected':''}>Hotel</option>
+                  <option value="transport" ${it?.category==='transport'?'selected':''}>Transport</option>
+                </select></div>
+                <div class="field"><label>Booking</label><select name="booking">
+                  <option value="not_booked" ${it?.booking==='not_booked'?'selected':''}>Not Booked</option>
+                  <option value="booked" ${it?.booking==='booked'?'selected':''}>Booked</option>
+                  <option value="na" ${(!it||it.booking==='na')?'selected':''}>N/A</option>
+                </select></div>
+              </div>
+              <div class="grid-3">
+                <div class="field"><label>Start Time</label><input type="time" name="start" id="fStart" value="${esc(it?.start||'')}" oninput="onItemTimeChange()" /></div>
+                <div class="field"><label>End Time</label><input type="time" name="end" id="fEnd" value="${esc(it?.end||'')}" oninput="onItemTimeChange()" /></div>
+                <div class="field"><label>Duration (min)</label><input type="number" min="0" step="1" name="durationMin" id="fDuration" value="${it?.durationMin ?? ''}" placeholder="90" oninput="onItemDurationChange()" /></div>
+              </div>
+              <div class="field"><label>Booking Reference</label><input name="bookingRef" value="${esc(it?.bookingRef||'')}" placeholder="e.g. CONF-12345" /></div>
+              <div class="field"><label>Address</label><input name="addr" id="fAddr" value="${esc(it?.addr||'')}" placeholder="Optional address" /></div>
+              <div class="grid-2">
+                <div class="field"><label>Latitude</label><input type="number" step="any" name="lat" id="fLat" value="${it?.lat ?? ''}" placeholder="35.6586" /></div>
+                <div class="field"><label>Longitude</label><input type="number" step="any" name="lng" id="fLng" value="${it?.lng ?? ''}" placeholder="139.7454" /></div>
+              </div>
+              <div class="field"><label>Notes</label><textarea name="notes" rows="2">${esc(it?.notes||'')}</textarea></div>
+              <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">
+                <button type="button" class="btn" onclick="closeModal()">Cancel</button>
+                <button type="submit" class="btn btn-primary">${it ? 'Save Changes' : 'Add Stop'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+    }
+
+    let lastNomResults = [];
+    async function runNominatimSearch() {
+      const q = (document.getElementById('nomQuery')?.value || '').trim();
+      const status = document.getElementById('nomStatus');
+      const list = document.getElementById('nomResults');
+      const btn = document.getElementById('nomBtn');
+      if (!q) return;
+      btn.disabled = true;
+      status.textContent = 'Searching OpenStreetMap Nominatim...';
+      list.classList.add('hidden');
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(q)}`, {
+          headers: { 'Accept-Language': 'en' }
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        lastNomResults = Array.isArray(data) ? data : [];
+        if (!lastNomResults.length) {
+          status.textContent = 'No places found. You can enter coordinates manually.';
+          return;
+        }
+        status.textContent = `Found ${lastNomResults.length} result(s) — click one to auto-fill:`;
+        list.innerHTML = lastNomResults.map((p, idx) => `
+          <li><button type="button" onclick="applyNominatimResult(${idx})">
+            <div style="font-weight:700;color:#0f172a">${esc(p.name || (p.display_name || '').split(',')[0])}</div>
+            <div style="font-size:11px;color:#64748b">${esc(p.display_name)}</div>
+          </button></li>
+        `).join('');
+        list.classList.remove('hidden');
+      } catch (e) {
+        status.textContent = 'Place search unavailable (offline or rate-limited). Enter fields manually.';
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function applyNominatimResult(idx) {
+      const p = lastNomResults[idx]; if (!p) return;
+      const titleInput = document.getElementById('fTitle');
+      const shortName = p.name || (p.display_name || '').split(',')[0] || '';
+      if (!titleInput.value.trim()) titleInput.value = shortName;
+      document.getElementById('fAddr').value = p.display_name || '';
+      document.getElementById('fLat').value = Number(p.lat).toFixed(5);
+      document.getElementById('fLng').value = Number(p.lon).toFixed(5);
+      document.getElementById('nomResults').classList.add('hidden');
+      document.getElementById('nomStatus').textContent = 'Auto-filled location coordinates.';
+    }
+
+    function onItemTimeChange() {
+      const s = parseTimeMin(document.getElementById('fStart')?.value || '');
+      const e = parseTimeMin(document.getElementById('fEnd')?.value || '');
+      if (s !== null && e !== null) {
+        const diff = (e - s + 1440) % 1440;
+        document.getElementById('fDuration').value = diff;
+      }
+    }
+    function onItemDurationChange() {
+      const s = parseTimeMin(document.getElementById('fStart')?.value || '');
+      const raw = (document.getElementById('fDuration')?.value || '').trim();
+      const dur = raw === '' ? null : parseInt(raw, 10);
+      if (s !== null && dur !== null && Number.isFinite(dur) && dur >= 0) {
+        document.getElementById('fEnd').value = formatTimeMin(s + dur);
+      }
+    }
+
+    function saveItemForm(ev, editId) {
+      ev.preventDefault();
+      const t = getTrip(); if (!t) return;
+      const fd = new FormData(ev.target);
+      const prevItem = editId ? t.items.find(i => i.id === editId) : null;
+      const prevDayId = prevItem ? prevItem.dayId : null;
+      const nextDayId = String(fd.get('dayId') || activeDayId);
+      const durRaw = String(fd.get('durationMin') || '').trim();
+      const durationMin = durRaw !== '' ? Math.max(0, parseInt(durRaw, 10) || 0) : null;
+      const enteredStart = String(fd.get('start') || '').trim();
+      const enteredEnd = String(fd.get('end') || '').trim();
+      const lat = String(fd.get('lat') || '').trim() ? Number(fd.get('lat')) : null;
+      const lng = String(fd.get('lng') || '').trim() ? Number(fd.get('lng')) : null;
+
+      // Determine expected auto-calculated Start Time from previous stop on target day
+      const dayItems = t.items.filter(i => i.dayId === nextDayId);
+      const insertIdx = (prevItem && prevDayId === nextDayId)
+        ? dayItems.findIndex(i => i.id === editId)
+        : dayItems.length;
+      const prevStop = insertIdx > 0 ? dayItems[insertIdx - 1] : null;
+      const prevEnd = prevStop ? parseTimeMin(prevStop.end) : null;
+      const autoStart = (prevStop && prevEnd !== null && durationMin !== null && durationMin > 0)
+        ? formatTimeMin(prevEnd + travelMinutes(prevStop, { lat, lng }))
+        : null;
+
+      let manualStartTime = false;
+      if (enteredStart) {
+        manualStartTime = autoStart ? enteredStart !== autoStart : true;
+      }
+
+      const data = {
+        id: editId || uid('i-'),
+        dayId: nextDayId,
+        title: String(fd.get('title') || '').trim(),
+        category: String(fd.get('category') || 'place'),
+        booking: String(fd.get('booking') || 'na'),
+        bookingRef: String(fd.get('bookingRef') || '').trim(),
+        start: enteredStart,
+        end: enteredEnd,
+        durationMin,
+        manualStartTime,
+        addr: String(fd.get('addr') || '').trim(),
+        lat,
+        lng,
+        notes: String(fd.get('notes') || '').trim()
+      };
+      if (editId) t.items = t.items.map(i => i.id === editId ? data : i);
+      else t.items.push(data);
+      if (prevDayId && prevDayId !== nextDayId) rechainDayTimes(t, prevDayId);
+      rechainDayTimes(t, nextDayId);
+      activeDayId = nextDayId;
+      save(); closeModal(); renderAll(true); toast(editId ? 'Stop updated' : 'Stop added');
+    }
+
+    // -------------------------------------------------------------------------
+    // Expenses, Splits, Cashback, Receipts & Budget Tracking
+    // -------------------------------------------------------------------------
+    function computeSettlement(t) {
+      const mapM = {};
+      t.members.forEach(m => { mapM[m.id] = { ...m, paid: 0, owed: 0, cbKept: 0, bal: 0 }; });
+      let gross = 0, cbTotal = 0;
+      const catTotals = {};
+      EXP_CATS.forEach(c => { catTotals[c] = 0; });
+
+      t.expenses.forEach(e => {
+        gross += e.base; cbTotal += e.cbBase || 0;
+        const cat = EXP_CATS.includes(e.category) ? e.category : 'Other';
+        catTotals[cat] += e.cbShared ? Math.max(0, e.base - (e.cbBase || 0)) : e.base;
+        const p = mapM[e.paidBy];
+        if (p) {
+          p.paid += e.base;
+          if (e.cbShared) p.bal += (e.base - (e.cbBase || 0));
+          else { p.cbKept += (e.cbBase || 0); p.bal += e.base; }
+        }
+        Object.entries(e.splits || {}).forEach(([mid, amt]) => {
+          if (mapM[mid]) { mapM[mid].owed += amt; mapM[mid].bal -= amt; }
+        });
+      });
+
+      const summaries = Object.values(mapM).map(m => ({ ...m, netCost: r2(m.owed - m.cbKept), bal: r2(m.bal) }));
+      const debtors = summaries.filter(m => m.bal < -0.01).map(m => ({ name: m.name, cents: Math.round(-m.bal*100) })).sort((a,b) => b.cents-a.cents);
+      const creditors = summaries.filter(m => m.bal > 0.01).map(m => ({ name: m.name, cents: Math.round(m.bal*100) })).sort((a,b) => b.cents-a.cents);
+      const transfers = [];
+      let i=0, j=0;
+      while (i < debtors.length && j < creditors.length) {
+        const amt = Math.min(debtors[i].cents, creditors[j].cents);
+        if (amt > 0) transfers.push({ from: debtors[i].name, to: creditors[j].name, amount: amt / 100 });
+        debtors[i].cents -= amt; creditors[j].cents -= amt;
+        if (debtors[i].cents <= 0) i++;
+        if (creditors[j].cents <= 0) j++;
+      }
+      return { gross: r2(gross), cbTotal: r2(cbTotal), net: r2(Math.max(0, gross - cbTotal)), catTotals, summaries, transfers };
+    }
+
+    function renderExpensesHtml() {
+      const t = getTrip(); if (!t) return '';
+      const s = computeSettlement(t);
+      const cur = t.trip.baseCurrency;
+      const mMap = Object.fromEntries(t.members.map(m => [m.id, m]));
+      const budget = t.trip.budget;
+      const budgetPct = budget && budget > 0 ? Math.min(100, (s.net / budget) * 100) : 0;
+      const budgetCls = budget && s.net > budget ? 'over' : (budget && s.net / budget >= 0.8 ? 'warn' : '');
+
+      const catBars = EXP_CATS.map(cat => {
+        const val = r2(s.catTotals[cat] || 0);
+        if (val <= 0) return '';
+        const pct = s.net > 0 ? Math.round((val / s.net) * 100) : 0;
+        return `<div class="cat-bar-row">
+          <div class="cat-bar-head"><span style="font-weight:600">${cat}</span><span class="mono">${fmt(val, cur)} (${pct}%)</span></div>
+          <div class="progress-track"><div class="progress-fill" style="width:${pct}%;background:${CAT_COLORS[cat]}"></div></div>
+        </div>`;
+      }).join('');
+
+      return `
+        <div class="section-head">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-size:12px;font-weight:700;color:#475569">Base Currency</span>
+            <select style="border:1px solid var(--border);border-radius:8px;padding:5px 8px;font-size:12px;font-weight:700;background:#fff" onchange="changeCurrency(this.value)">
+              ${Object.keys(SYMBOLS).map(c => `<option value="${c}" ${c===cur?'selected':''}>${c}</option>`).join('')}
+            </select>
+          </div>
+          <button class="btn btn-primary" onclick="openExpenseModal(null)">+ Log Expense</button>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi"><div class="k-lbl">Gross Spend</div><div class="k-val">${fmt(s.gross, cur)}</div></div>
+          <div class="kpi kpi-green"><div class="k-lbl">Cashback</div><div class="k-val">−${fmt(s.cbTotal, cur)}</div></div>
+          <div class="kpi kpi-dark"><div class="k-lbl">Net Total</div><div class="k-val">${fmt(s.net, cur)}</div></div>
+        </div>
+
+        <!-- Budget Cap & Category Breakdown -->
+        <div class="panel">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px">
+            <h3 style="margin:0">Trip Budget &amp; Category Breakdown</h3>
+            <button class="btn btn-xs" onclick="editBudgetPrompt()">${budget ? 'Edit Budget' : '+ Set Budget'}</button>
+          </div>
+          ${budget ? `
+            <div style="margin-bottom:12px">
+              <div class="cat-bar-head">
+                <span style="font-weight:700">${fmt(s.net, cur)} of ${fmt(budget, cur)}</span>
+                <span class="mono" style="font-weight:700;color:${s.net>budget?'#e11d48':'#0f766e'}">${Math.round((s.net/budget)*100)}%</span>
+              </div>
+              <div class="progress-track"><div class="progress-fill ${budgetCls}" style="width:${budgetPct}%"></div></div>
+              <div style="font-size:11px;color:#64748b;margin-top:4px">${s.net > budget ? `Over budget by ${fmt(s.net - budget, cur)}` : `${fmt(budget - s.net, cur)} remaining`}</div>
+            </div>
+          ` : `<p style="font-size:11px;color:#64748b;margin:0 0 10px">No budget cap set yet.</p>`}
+          ${catBars || '<p style="font-size:11px;color:#64748b;margin:0">Add expenses to see category percentages.</p>'}
+        </div>
+
+        <div class="panel">
+          <h3>Simplified Settlement (${s.transfers.length} transfer${s.transfers.length===1?'':'s'})</h3>
+          ${s.transfers.length ? s.transfers.map(tr => `<div class="row-item"><strong>${esc(tr.from)} → ${esc(tr.to)}</strong><strong class="mono" style="color:#0f766e">${fmt(tr.amount, cur)}</strong></div>`).join('') : '<p style="font-size:12px;color:#64748b;margin:0">Everyone is settled up.</p>'}
+        </div>
+
+        <div class="panel">
+          <h3>Member Breakdown (Personal Net Cost)</h3>
+          ${s.summaries.map(m => `<div class="row-item">
+            <div><strong>${esc(m.name)}</strong><div style="font-size:10px;color:#64748b">Paid ${fmt(m.paid, cur)}${m.cbKept>0 ? ` · Rebate kept ${fmt(m.cbKept, cur)}` : ''}</div></div>
+            <strong class="mono">${fmt(m.netCost, cur)}</strong>
+          </div>`).join('')}
+        </div>
+
+        <h3 style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--muted);margin:12px 0 8px">Expenses (${t.expenses.length})</h3>
+        ${t.expenses.map(e => `
+          <div class="card" style="cursor:default;margin-bottom:8px">
+            <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
+              <div style="min-width:0;flex:1">
+                <div class="meta-row">
+                  <span class="chip">${esc(e.category)}</span>
+                  <span style="font-size:10px;color:#64748b">${esc(e.method)} · ${esc(e.splitMode)} split</span>
+                  ${e.manualFx ? '<span class="chip" style="background:#fef3c7;color:#92400e">Manual FX</span>' : ''}
+                </div>
+                <div class="card-title" style="font-size:13px">${esc(e.title)}</div>
+                <div class="card-addr">Paid by <strong>${esc(mMap[e.paidBy]?.name || 'Unknown')}</strong> · ${esc(e.date)}</div>
+                ${e.cbBase > 0 ? `<div style="font-size:11px;color:#065f46;font-weight:600;margin-top:3px">Cashback: −${fmt(e.cbBase, cur)} (${e.cbShared ? 'shared' : 'payer keeps'})</div>` : ''}
+                ${e.receipt ? `<div><img src="${e.receipt}" alt="Receipt" class="receipt-thumb" onclick="openReceiptLightbox('${e.id}')" title="View receipt" /></div>` : ''}
+              </div>
+              <div style="text-align:right;flex-shrink:0">
+                <div class="mono" style="font-weight:700;font-size:13px">${fmt(e.base, cur)}</div>
+                ${e.currency !== cur ? `<div class="mono" style="font-size:11px;color:#64748b">${fmt(e.amount, e.currency)} @ ${e.rate}</div>` : ''}
+                <div style="margin-top:6px;display:flex;justify-content:flex-end;gap:4px">
+                  <button class="btn btn-xs" onclick="openExpenseModal('${e.id}')">Edit</button>
+                  <button class="btn-danger btn-xs" onclick="deleteExpense('${e.id}')">Delete</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `).join('')}
+      `;
+    }
+
+    function editBudgetPrompt() {
+      const t = getTrip(); if (!t) return;
+      const cur = t.trip.baseCurrency;
+      document.getElementById('modalRoot').innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal" style="max-width:360px" onclick="event.stopPropagation()">
+            <div class="modal-head"><h2>Trip Budget (${cur})</h2><button class="btn btn-sm" onclick="closeModal()">Close</button></div>
+            <form onsubmit="saveBudgetForm(event)">
+              <div class="field"><label>Budget Cap in ${cur} (leave blank to remove)</label><input type="number" step="0.01" min="0" name="budget" value="${t.trip.budget ?? ''}" placeholder="e.g. 6000" /></div>
+              <div style="display:flex;justify-content:flex-end;gap:8px">
+                <button type="button" class="btn" onclick="closeModal()">Cancel</button>
+                <button type="submit" class="btn btn-primary">Save</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+    }
+    function saveBudgetForm(ev) {
+      ev.preventDefault();
+      const t = getTrip(); if (!t) return;
+      const raw = String(new FormData(ev.target).get('budget') || '').trim();
+      t.trip.budget = raw && Number(raw) > 0 ? Number(raw) : null;
+      save(); closeModal(); renderLeft(); toast(t.trip.budget ? 'Budget updated' : 'Budget cleared');
+    }
+
+    // Fixed changeCurrency(): properly converts manualFx rates by oldBase -> newBase ratio!
+    function changeCurrency(newCur) {
+      const t = getTrip(); if (!t) return;
+      const oldCur = t.trip.baseCurrency;
+      if (oldCur === newCur) return;
+      const baseRatio = getRate(oldCur, newCur);
+      t.trip.baseCurrency = newCur;
+
+      if (typeof t.trip.budget === 'number' && t.trip.budget > 0) {
+        t.trip.budget = r2(t.trip.budget * baseRatio);
+      }
+
+      t.expenses.forEach(e => {
+        if (e.currency === newCur) {
+          e.rate = 1;
+          e.manualFx = false;
+        } else if (e.manualFx) {
+          // Convert stored manual rate accurately from oldBase to newBase
+          e.rate = Number((e.rate * baseRatio).toFixed(6));
+        } else {
+          e.rate = getRate(e.currency, newCur);
+        }
+
+        e.base = r2(e.amount * e.rate);
+        if (e.cbType === 'percent') {
+          e.cbBase = r2(e.base * Math.min(100, e.cbVal) / 100);
+        } else if (e.cbType === 'fixed') {
+          e.cbBase = Math.min(e.base, r2(e.cbVal * e.rate));
+        } else {
+          e.cbBase = 0;
+        }
+
+        const target = e.cbShared ? Math.max(0, e.base - e.cbBase) : e.base;
+        if (e.splitMode === 'exact' && e.exactAmounts) {
+          const shareRatio = e.cbShared && e.base > 0 ? target / e.base : 1;
+          const nextSplits = {};
+          let sumCents = 0, largestKey = null, largestVal = -1;
+          Object.entries(e.exactAmounts).forEach(([mid, origAmt]) => {
+            const c = Math.round(origAmt * e.rate * shareRatio * 100);
+            nextSplits[mid] = c / 100;
+            sumCents += c;
+            if (c > largestVal) { largestVal = c; largestKey = mid; }
+          });
+          const diff = Math.round(target * 100) - sumCents;
+          if (largestKey && diff !== 0) nextSplits[largestKey] = r2(nextSplits[largestKey] + diff / 100);
+          e.splits = nextSplits;
+        } else if (e.splitMode === 'single' && e.splitMembers?.length) {
+          e.splits = { [e.splitMembers[0]]: r2(target) };
+        } else {
+          const mems = e.splitMembers?.length ? e.splitMembers : Object.keys(e.splits || {});
+          e.splits = computeEqualSplits(mems, target);
+        }
+      });
+
+      save(); renderTopbar(); renderLeft(); toast(`Converted trip to ${newCur}`);
+    }
+
+    function deleteExpense(id) {
+      const t = getTrip(); if (!t) return;
+      if (!confirm('Are you sure you want to delete this?')) return;
+      t.expenses = t.expenses.filter(e => e.id !== id);
+      if (isTripShared(t.id)) pushReceiptToCloud(t.id, id, null);
+      save(); renderLeft(); toast('Expense removed');
+    }
+
+    // Expense Modal state (supports create & edit, 4 split modes, %/fixed cashback, receipt compression)
+    let expModalState = null;
+
+    function openExpenseModal(editId) {
+      const t = getTrip(); if (!t) return;
+      const e = editId ? t.expenses.find(x => x.id === editId) : null;
+      const cur = t.trip.baseCurrency;
+      const initCurrency = e ? e.currency : (cur === 'JPY' ? 'JPY' : 'JPY');
+      const initRate = e ? e.rate : getRate(initCurrency, cur);
+
+      expModalState = {
+        editId: e ? e.id : null,
+        manualFx: e ? Boolean(e.manualFx) : false,
+        splitMode: e ? (e.splitMode || 'all') : 'all',
+        selectedMembers: e && e.splitMembers?.length ? [...e.splitMembers] : t.members.map(m => m.id),
+        singleMember: e && e.splitMode === 'single' && e.splitMembers?.[0] ? e.splitMembers[0] : (t.members[0]?.id || ''),
+        exactAmounts: e && e.exactAmounts ? { ...e.exactAmounts } : {},
+        receipt: e ? (e.receipt || null) : null
+      };
+
+      document.getElementById('modalRoot').innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal" onclick="event.stopPropagation()">
+            <div class="modal-head"><h2>${e ? 'Edit Expense' : 'Log Expense'}</h2><button class="btn btn-sm" onclick="closeModal()">Close</button></div>
+            <div id="expErr" class="err-box hidden"></div>
+            <form id="expForm" onsubmit="saveExpenseForm(event)">
+              <div class="field"><label>Description *</label><input name="title" required value="${esc(e?.title||'')}" placeholder="e.g. Sushi dinner" /></div>
+
+              <div class="grid-3">
+                <div class="field"><label>Amount *</label><input type="number" step="0.01" min="0" name="amount" id="efAmount" required value="${e ? e.amount : ''}" placeholder="0.00" oninput="updateExpensePreview()" /></div>
+                <div class="field"><label>Currency</label><select name="currency" id="efCurrency" onchange="onExpenseCurrencyChange()">${Object.keys(SYMBOLS).map(c => `<option value="${c}" ${c===initCurrency?'selected':''}>${c}</option>`).join('')}</select></div>
+                <div class="field"><label>Exchange Rate</label><input type="number" step="any" min="0" name="rate" id="efRate" value="${initRate}" oninput="onExpenseManualRateInput()" title="1 unit of original currency in ${cur}" /></div>
+              </div>
+              <div class="fx-preview">
+                <span id="efFxLabel" style="color:#0f766e;font-weight:600">Auto rate (1 ${initCurrency} = ${initRate} ${cur})</span>
+                <strong class="mono" id="efBasePreview">${fmt(e ? e.base : 0, cur)}</strong>
+              </div>
+
+              <div class="grid-3" style="margin-top:10px">
+                <div class="field"><label>Paid By</label><select name="paidBy">${t.members.map(m => `<option value="${m.id}" ${(e?.paidBy||t.members[0].id)===m.id?'selected':''}>${esc(m.name)}</option>`).join('')}</select></div>
+                <div class="field"><label>Category</label><select name="category">${EXP_CATS.map(c => `<option ${e?.category===c?'selected':''}>${c}</option>`).join('')}</select></div>
+                <div class="field"><label>Payment</label><select name="method">${['Credit Card','Cash','E-Wallet','Bank Transfer','Other'].map(pm => `<option ${e?.method===pm?'selected':''}>${pm}</option>`).join('')}</select></div>
+              </div>
+
+              <!-- Cashback % or Fixed -->
+              <div class="field">
+                <label>Cashback / Rebate</label>
+                <div class="grid-2">
+                  <select name="cbType" id="efCbType" onchange="updateExpensePreview()">
+                    <option value="none" ${(!e||e.cbType==='none')?'selected':''}>No Cashback</option>
+                    <option value="percent" ${e?.cbType==='percent'?'selected':''}>Percentage (%)</option>
+                    <option value="fixed" ${e?.cbType==='fixed'?'selected':''}>Fixed Amount (orig. cur)</option>
+                  </select>
+                  <input type="number" step="0.01" min="0" name="cbVal" id="efCbVal" value="${e && e.cbVal ? e.cbVal : ''}" placeholder="Value" oninput="updateExpensePreview()" />
+                </div>
+                <label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-weight:500;color:#475569;cursor:pointer">
+                  <input type="checkbox" name="cbShared" id="efCbShared" ${e?.cbShared?'checked':''} style="width:auto" onchange="updateExpensePreview()" />
+                  Share cashback with group (default: payer keeps rebate)
+                </label>
+              </div>
+
+              <!-- 4 Split Modes -->
+              <div class="field">
+                <label>Split Method</label>
+                <div class="seg-row" id="efSplitTabs">
+                  <button type="button" data-mode="all" onclick="setExpSplitMode('all')">All Equal</button>
+                  <button type="button" data-mode="selected" onclick="setExpSplitMode('selected')">Selected</button>
+                  <button type="button" data-mode="single" onclick="setExpSplitMode('single')">Single</button>
+                  <button type="button" data-mode="exact" onclick="setExpSplitMode('exact')">Exact</button>
+                </div>
+                <div id="efSplitBody"></div>
+              </div>
+
+              <!-- Receipt Compression Upload -->
+              <div class="field">
+                <label>Receipt Photo (auto-compressed to 800px JPEG)</label>
+                <div style="display:flex;align-items:center;gap:10px;border:1px dashed #cbd5e1;border-radius:10px;padding:8px 10px;background:#f8fafc">
+                  <input type="file" accept="image/*" id="efReceiptInput" onchange="handleReceiptSelect(event)" style="border:none;padding:0;background:transparent;font-size:12px" />
+                  <div id="efReceiptPreview"></div>
+                </div>
+              </div>
+
+              <div class="field"><label>Date</label><input type="date" name="date" value="${esc(e?.date || new Date().toISOString().slice(0,10))}" /></div>
+
+              <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">
+                <button type="button" class="btn" onclick="closeModal()">Cancel</button>
+                <button type="submit" class="btn btn-primary">${e ? 'Save Changes' : 'Add Expense'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+      renderExpSplitControls();
+      renderReceiptModalPreview();
+      updateExpensePreview();
+    }
+
+    function onExpenseCurrencyChange() {
+      const t = getTrip(); if (!t) return;
+      const c = document.getElementById('efCurrency').value;
+      const rate = getRate(c, t.trip.baseCurrency);
+      document.getElementById('efRate').value = rate;
+      expModalState.manualFx = false;
+      updateExpensePreview();
+      renderExpSplitControls();
+    }
+    function onExpenseManualRateInput() {
+      const t = getTrip(); if (!t) return;
+      const c = document.getElementById('efCurrency').value;
+      const rate = Number(document.getElementById('efRate').value || 0);
+      expModalState.manualFx = (c !== t.trip.baseCurrency) && rate > 0 && Math.abs(rate - getRate(c, t.trip.baseCurrency)) > 1e-6;
+      updateExpensePreview();
+    }
+    function updateExpensePreview() {
+      const t = getTrip(); if (!t) return;
+      const cur = t.trip.baseCurrency;
+      const origCur = document.getElementById('efCurrency').value;
+      const amt = Number(document.getElementById('efAmount').value || 0);
+      const rate = Number(document.getElementById('efRate').value || 0);
+      const base = r2(amt * rate);
+      const cbType = document.getElementById('efCbType').value;
+      const cbVal = Number(document.getElementById('efCbVal').value || 0);
+      let cbBase = 0;
+      if (cbType === 'percent' && cbVal > 0) cbBase = r2(base * Math.min(100, cbVal) / 100);
+      else if (cbType === 'fixed' && cbVal > 0) cbBase = Math.min(base, r2(cbVal * rate));
+      document.getElementById('efFxLabel').textContent = `${expModalState.manualFx ? 'Manual rate' : 'Auto rate'} (1 ${origCur} = ${rate || 0} ${cur})`;
+      document.getElementById('efBasePreview').textContent = fmt(base, cur) + (cbBase > 0 ? ` (−${fmt(cbBase, cur)} cb)` : '');
+      updateExactSumHint();
+    }
+
+    function setExpSplitMode(mode) {
+      expModalState.splitMode = mode;
+      renderExpSplitControls();
+    }
+    function renderExpSplitControls() {
+      const t = getTrip(); if (!t) return;
+      const origCur = document.getElementById('efCurrency')?.value || t.trip.baseCurrency;
+      document.querySelectorAll('#efSplitTabs button').forEach(b => b.classList.toggle('active', b.dataset.mode === expModalState.splitMode));
+      const box = document.getElementById('efSplitBody');
+      if (expModalState.splitMode === 'all') {
+        box.innerHTML = `<div style="font-size:12px;color:#475569;background:#f8fafc;padding:8px 10px;border-radius:8px">Split equally across all <strong>${t.members.length}</strong> travelers.</div>`;
+      } else if (expModalState.splitMode === 'selected') {
+        box.innerHTML = t.members.map(m => `
+          <label class="split-member-row" style="cursor:pointer">
+            <span style="display:flex;align-items:center;gap:6px"><input type="checkbox" style="width:auto" ${expModalState.selectedMembers.includes(m.id)?'checked':''} onchange="toggleSplitMember('${m.id}')" /><strong>${esc(m.name)}</strong></span>
+          </label>
+        `).join('');
+      } else if (expModalState.splitMode === 'single') {
+        box.innerHTML = t.members.map(m => `
+          <label class="split-member-row" style="cursor:pointer">
+            <span style="display:flex;align-items:center;gap:6px"><input type="radio" name="singleBearer" style="width:auto" ${expModalState.singleMember===m.id?'checked':''} onchange="expModalState.singleMember='${m.id}'" /><strong>${esc(m.name)}</strong></span>
+          </label>
+        `).join('');
+      } else {
+        box.innerHTML = t.members.map(m => `
+          <div class="split-member-row">
+            <strong>${esc(m.name)}</strong>
+            <div style="display:flex;align-items:center;gap:5px">
+              <span style="font-size:11px;color:#64748b">${origCur}</span>
+              <input type="number" step="0.01" min="0" value="${expModalState.exactAmounts[m.id] ?? ''}" placeholder="0.00" style="width:96px;text-align:right;font-family:var(--mono);padding:4px 6px" oninput="expModalState.exactAmounts['${m.id}']=this.value;updateExactSumHint()" />
+            </div>
+          </div>
+        `).join('') + `<div id="exactSumHint" style="font-size:11px;font-weight:700;text-align:right;margin-top:4px"></div>`;
+        updateExactSumHint();
+      }
+    }
+    function toggleSplitMember(mid) {
+      const idx = expModalState.selectedMembers.indexOf(mid);
+      if (idx >= 0) expModalState.selectedMembers.splice(idx, 1);
+      else expModalState.selectedMembers.push(mid);
+    }
+    function updateExactSumHint() {
+      const hint = document.getElementById('exactSumHint'); if (!hint) return;
+      const t = getTrip(); if (!t) return;
+      const amt = Number(document.getElementById('efAmount')?.value || 0);
+      const sum = t.members.reduce((acc, m) => acc + (Number(expModalState.exactAmounts[m.id]) || 0), 0);
+      const diff = r2(amt - sum);
+      hint.style.color = Math.abs(diff) <= 0.01 ? '#065f46' : '#e11d48';
+      hint.textContent = Math.abs(diff) <= 0.01 ? `Matches total (${r2(sum).toFixed(2)})` : `Sum: ${r2(sum).toFixed(2)} / ${r2(amt).toFixed(2)} (diff ${diff.toFixed(2)})`;
+    }
+
+    // Client-side Canvas Receipt Compression (max 800px width, JPEG 0.6)
+    function compressReceiptFile(file, callback) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const maxW = 800;
+          let w = img.width, h = img.height;
+          if (w > maxW) { h = Math.round(h * (maxW / w)); w = maxW; }
+          const canvas = document.createElement('canvas');
+          canvas.width = w; canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          callback(canvas.toDataURL('image/jpeg', 0.6));
+        };
+        img.onerror = () => toast('Could not decode image file.');
+        img.src = String(reader.result);
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function handleReceiptSelect(ev) {
+      const file = ev.target.files?.[0]; if (!file) return;
+      compressReceiptFile(file, dataUrl => {
+        expModalState.receipt = dataUrl;
+        renderReceiptModalPreview();
+        toast(`Compressed receipt (~${Math.round(dataUrl.length * 0.75 / 1024)} KB)`);
+      });
+    }
+    function renderReceiptModalPreview() {
+      const box = document.getElementById('efReceiptPreview'); if (!box) return;
+      if (!expModalState.receipt) { box.innerHTML = ''; return; }
+      box.innerHTML = `<div style="display:flex;align-items:center;gap:6px"><img src="${expModalState.receipt}" style="width:36px;height:36px;object-fit:cover;border-radius:6px;border:1px solid var(--border)" /><button type="button" class="btn-danger btn-xs" onclick="if(confirm('Are you sure you want to delete this?')){expModalState.receipt=null;document.getElementById('efReceiptInput').value='';renderReceiptModalPreview();}">Remove</button></div>`;
+    }
+
+    function openReceiptLightbox(expId) {
+      const t = getTrip(); if (!t) return;
+      const e = t.expenses.find(x => x.id === expId); if (!e || !e.receipt) return;
+      document.getElementById('modalRoot').innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal" style="max-width:600px" onclick="event.stopPropagation()">
+            <div class="modal-head"><h2>Receipt · ${esc(e.title)}</h2><button class="btn btn-sm" onclick="closeModal()">Close</button></div>
+            <img src="${e.receipt}" alt="Receipt" class="lightbox-img" />
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:8px;flex-wrap:wrap">
+              <label class="btn btn-sm" style="cursor:pointer">Replace Image<input type="file" accept="image/*" class="hidden" onchange="replaceExpenseReceipt(event,'${expId}')" /></label>
+              <button class="btn btn-danger-solid btn-sm" onclick="removeExpenseReceipt('${expId}')">Remove Receipt</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+    function replaceExpenseReceipt(ev, expId) {
+      const file = ev.target.files?.[0]; if (!file) return;
+      const t = getTrip(); if (!t) return;
+      const e = t.expenses.find(x => x.id === expId); if (!e) return;
+      compressReceiptFile(file, dataUrl => {
+        e.receipt = dataUrl;
+        if (save()) {
+          if (isTripShared(t.id)) pushReceiptToCloud(t.id, expId, dataUrl);
+          renderLeft(); openReceiptLightbox(expId); toast('Receipt updated');
+        }
+      });
+    }
+    function removeExpenseReceipt(expId) {
+      const t = getTrip(); if (!t) return;
+      const e = t.expenses.find(x => x.id === expId); if (!e) return;
+      if (!confirm('Are you sure you want to delete this?')) return;
+      e.receipt = null;
+      if (isTripShared(t.id)) pushReceiptToCloud(t.id, expId, null);
+      save(); closeModal(); renderLeft(); toast('Receipt removed');
+    }
+
+    function saveExpenseForm(ev) {
+      ev.preventDefault();
+      const t = getTrip(); if (!t) return;
+      const errBox = document.getElementById('expErr');
+      const showErr = msg => { errBox.textContent = msg; errBox.classList.remove('hidden'); };
+      errBox.classList.add('hidden');
+
+      const fd = new FormData(ev.target);
+      const amount = Number(fd.get('amount') || 0);
+      const currency = String(fd.get('currency') || t.trip.baseCurrency);
+      const rate = Number(fd.get('rate') || 0);
+      if (!(amount > 0)) return showErr('Enter a positive expense amount.');
+      if (!(rate > 0)) return showErr('Exchange rate must be greater than 0.');
+
+      const base = r2(amount * rate);
+      const cbType = String(fd.get('cbType') || 'none');
+      const cbVal = cbType === 'none' ? 0 : Math.max(0, Number(fd.get('cbVal') || 0));
+      let cbBase = 0;
+      if (cbType === 'percent') cbBase = r2(base * Math.min(100, cbVal) / 100);
+      else if (cbType === 'fixed') cbBase = Math.min(base, r2(cbVal * rate));
+      const cbShared = fd.get('cbShared') === 'on';
+      const target = cbShared ? Math.max(0, base - cbBase) : base;
+
+      const mode = expModalState.splitMode;
+      let splitMembers = [];
+      let exactAmounts = null;
+      let splits = {};
+
+      if (mode === 'all') {
+        splitMembers = t.members.map(m => m.id);
+        splits = computeEqualSplits(splitMembers, target);
+      } else if (mode === 'selected') {
+        splitMembers = expModalState.selectedMembers.filter(id => t.members.some(m => m.id === id));
+        if (!splitMembers.length) return showErr('Select at least one member to split with.');
+        splits = computeEqualSplits(splitMembers, target);
+      } else if (mode === 'single') {
+        const mid = expModalState.singleMember || t.members[0].id;
+        splitMembers = [mid];
+        splits = { [mid]: r2(target) };
+      } else {
+        exactAmounts = {};
+        let sumCents = 0;
+        t.members.forEach(m => {
+          const val = Number(expModalState.exactAmounts[m.id] || 0);
+          if (val > 0) {
+            exactAmounts[m.id] = r2(val);
+            splitMembers.push(m.id);
+            sumCents += Math.round(val * 100);
+          }
+        });
+        const expectedCents = Math.round(amount * 100);
+        if (!splitMembers.length || Math.abs(sumCents - expectedCents) > 1) {
+          return showErr(`Custom split amounts (${(sumCents/100).toFixed(2)}) must sum to ${r2(amount).toFixed(2)}.`);
+        }
+        const ratio = cbShared && base > 0 ? target / base : 1;
+        let outCents = 0, largestKey = null, largestVal = -1;
+        Object.entries(exactAmounts).forEach(([mid, origVal]) => {
+          const c = Math.round(origVal * rate * ratio * 100);
+          splits[mid] = c / 100;
+          outCents += c;
+          if (c > largestVal) { largestVal = c; largestKey = mid; }
+        });
+        const diff = Math.round(target * 100) - outCents;
+        if (largestKey && diff !== 0) splits[largestKey] = r2(splits[largestKey] + diff / 100);
+      }
+
+      const expObj = {
+        id: expModalState.editId || uid('e-'),
+        title: String(fd.get('title') || '').trim(),
+        amount: r2(amount),
+        currency,
+        rate,
+        manualFx: currency === t.trip.baseCurrency ? false : expModalState.manualFx,
+        base,
+        method: String(fd.get('method') || 'Credit Card'),
+        category: String(fd.get('category') || 'Food'),
+        paidBy: String(fd.get('paidBy') || t.members[0].id),
+        date: String(fd.get('date') || new Date().toISOString().slice(0,10)),
+        cbType, cbVal, cbBase, cbShared,
+        splitMode: mode,
+        splitMembers,
+        exactAmounts,
+        splits,
+        receipt: expModalState.receipt
+      };
+
+      if (expModalState.editId) {
+        t.expenses = t.expenses.map(x => x.id === expModalState.editId ? expObj : x);
+      } else {
+        t.expenses.unshift(expObj);
+      }
+      if (isTripShared(t.id)) {
+        pushReceiptToCloud(t.id, expObj.id, expObj.receipt || null);
+      }
+      save(); closeModal(); renderLeft(); toast(expModalState.editId ? 'Expense updated' : 'Expense logged');
+    }
+
+    // -------------------------------------------------------------------------
+    // Pre-Trip Booking Tracker
+    // -------------------------------------------------------------------------
+    function renderBookingsHtml() {
+      const t = getTrip(); if (!t) return '';
+      const unbooked = t.items.filter(i => i.booking === 'not_booked');
+      const done = t.items.filter(i => i.booking === 'booked').length;
+      const dMap = Object.fromEntries(t.days.map(d => [d.id, d]));
+      return `
+        <div class="panel" style="display:flex;justify-content:space-between;align-items:center">
+          <div>
+            <div style="font-size:14px;font-weight:700">Pre-Trip Booking Tracker</div>
+            <div style="font-size:11px;color:#64748b">Every stop still marked Not Booked across all days.</div>
+          </div>
+          <div style="text-align:right">
+            <div style="font-size:20px;font-weight:800">${unbooked.length}</div>
+            <div style="font-size:10px;color:#64748b">to book · ${done} done</div>
+          </div>
+        </div>
+        ${unbooked.length === 0 ? '<div class="panel" style="text-align:center;color:#065f46;background:#ecfdf5;border-color:#a7f3d0">All set! Nothing left to book.</div>' :
+          unbooked.map(it => {
+            const d = dMap[it.dayId];
+            return `<div class="panel" style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+              <div style="min-width:0">
+                <div class="meta-row">
+                  <span class="chip" style="background:${getColor(d.num)};color:#fff">Day ${d.num}</span>
+                  <span class="chip chip-${it.category}">${esc(it.category)}</span>
+                  ${it.start ? `<span class="time-txt">${esc(it.start)}</span>` : ''}
+                </div>
+                <div class="card-title" style="font-size:13px">${esc(it.title)}</div>
+                ${it.notes ? `<div style="font-size:11px;color:#64748b;margin-top:2px">${esc(it.notes)}</div>` : ''}
+              </div>
+              <button class="btn btn-primary btn-sm" style="flex-shrink:0" onclick="markBooked('${it.id}')">Mark Booked</button>
+            </div>`;
+          }).join('')
+        }
+      `;
+    }
+
+    // -------------------------------------------------------------------------
+    // Share, Cloud Co-Editing & Travelers Modal
+    // -------------------------------------------------------------------------
+    function openShareModal() {
+      const t = getTrip(); if (!t) return;
+      const configured = isFirebaseConfigured();
+      const shared = isTripShared(t.id);
+      const locked = isTripLocked(t.id);
+      const hasPin = Boolean(remotePinHashes[t.id]);
+      const shareUrl = getShareUrl(t.id);
+
+      let cloudSection = '';
+      if (!configured) {
+        cloudSection = `
+          <div class="share-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+              <strong style="font-size:12px">Real-Time Cloud Sync</strong>
+              <span class="pill" style="background:#f1f5f9;color:#475569;border-color:#cbd5e1">Local Only</span>
+            </div>
+            <p style="font-size:11px;color:#64748b;margin:6px 0 0">Paste your free Firebase config into <code>FIREBASE_CONFIG</code> at the top of this HTML file to enable live multi-user co-editing &amp; shareable links.</p>
+          </div>
+        `;
+      } else if (!shared) {
+        cloudSection = `
+          <div class="share-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+              <div>
+                <div style="font-size:12px;font-weight:700">Real-Time Cloud Sync</div>
+                <div style="font-size:11px;color:#64748b">Publish this trip to Firebase Firestore to co-edit live with friends.</div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" onclick="enableCloudShare('${t.id}')">Enable Share</button>
+            </div>
+          </div>
+        `;
+      } else {
+        cloudSection = `
+          <div class="share-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+              <div style="display:flex;align-items:center;gap:6px">
+                <strong style="font-size:12px">Shareable Trip Link</strong>
+                ${syncBadgeHtml()}
+              </div>
+              <button type="button" class="btn btn-xs" style="color:var(--rose-tx)" onclick="disableCloudShare('${t.id}')">Stop Sync</button>
+            </div>
+            <div class="share-url-row">
+              <input type="text" readonly value="${esc(shareUrl)}" onclick="this.select()" />
+              <button type="button" class="btn btn-dark btn-sm" onclick="copyText('${esc(shareUrl)}', 'Share link')">Copy Link</button>
+            </div>
+            <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
+              ${locked ? `
+                <div style="font-size:11px;color:var(--rose-tx);font-weight:700;margin-bottom:6px">🔒 This trip is protected by a passcode (read-only until unlocked).</div>
+                <form onsubmit="unlockTripWithPin(event, '${t.id}')" style="display:flex;gap:6px">
+                  <input name="pin" type="password" required placeholder="Enter trip passcode to edit..." style="flex:1;border:1px solid var(--border);border-radius:8px;padding:6px 8px;font-size:12px" />
+                  <button type="submit" class="btn btn-primary btn-sm">Unlock</button>
+                </form>
+              ` : hasPin ? `
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                  <span style="font-size:11px;color:#065f46;font-weight:600">🔒 Passcode protection is ON (unlocked on this device).</span>
+                  <button type="button" class="btn btn-xs" style="color:var(--rose-tx)" onclick="clearTripPin('${t.id}')">Remove PIN</button>
+                </div>
+              ` : `
+                <form onsubmit="saveTripPin(event, '${t.id}')" style="display:flex;gap:6px;align-items:center">
+                  <input name="pin" type="password" placeholder="Optional passcode / PIN to lock edits..." style="flex:1;border:1px solid var(--border);border-radius:8px;padding:6px 8px;font-size:11px" />
+                  <button type="submit" class="btn btn-sm">Set PIN</button>
+                </form>
+              `}
+            </div>
+          </div>
+        `;
+      }
+
+      document.getElementById('modalRoot').innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal" onclick="event.stopPropagation()">
+            <div class="modal-head"><h2>Share, Travelers &amp; Backup</h2><button class="btn btn-sm" onclick="closeModal()">Close</button></div>
+            ${cloudSection}
+            <p style="font-size:12px;color:#475569;margin:0 0 8px">Changes auto-save locally${shared ? ' and sync live via Firestore' : ''}. Export JSON to back up anytime.</p>
+            <div class="panel">${t.members.map(m => `<div class="row-item"><span style="display:flex;align-items:center;gap:8px"><span class="avatar" style="margin:0;background:${m.color}">${esc(m.name[0].toUpperCase())}</span><strong>${esc(m.name)}</strong></span></div>`).join('')}</div>
+            <form onsubmit="addTraveler(event)" style="display:flex;gap:8px">
+              <input name="name" required placeholder="Add traveler name..." style="flex:1;border:1px solid var(--border);border-radius:8px;padding:7px 10px;font-size:12px" />
+              <button type="submit" class="btn btn-dark">Add</button>
+            </form>
+            <div style="display:flex;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid #f1f5f9">
+              <button class="btn" style="flex:1;justify-content:center" onclick="exportCurrentTripJson()">Export This Trip</button>
+              <button class="btn" style="flex:1;justify-content:center" onclick="triggerImport('trip');closeModal()">Import Trip JSON</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+    function addTraveler(ev) {
+      ev.preventDefault();
+      const t = getTrip(); if (!t) return;
+      const name = String(new FormData(ev.target).get('name') || '').trim();
+      if (!name) return;
+      t.members.push({ id: uid('m-'), name, color: DAY_COLORS[t.members.length % DAY_COLORS.length] });
+      save(); renderTopbar(); openShareModal(); toast('Added ' + name);
+    }
+
+    // Boot app after deferred CDN scripts (Firebase) are ready
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', handleStartupDeepLink);
+    } else {
+      handleStartupDeepLink();
+    }
+  </script>
+</body>
+</html>
